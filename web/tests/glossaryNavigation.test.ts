@@ -13,7 +13,7 @@ import {
   NavigationFailureType,
   RouterView,
 } from 'vue-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { useGlossaryNavigationGuard } from '../src/components/glossaryNavigation';
 

@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
 import { TranslationPipeline, type Translator } from '@auto-novel/translator';
 import type { WebTranslateTask } from '../src/model/Translator';
 import type { TranslateTaskParams } from '../src/domain/translator/tasks/task-descriptor';
@@ -207,7 +214,7 @@ describe('Sakura web metadata HTTP boundary', () => {
     expect(posts.map(({ body }) => body)).toEqual([
       { toc: { 第1話: '第1话', 幕間: '幕间' } },
     ]);
-    expect((await task(true, 'gpt')).metadataUnit).toBeUndefined();
+    expect((await task(true, 'gpt')).metadataUnit?.kind).toBe('metadata');
   });
 
   it.each(['stopped', 'replaced', 'permission-revoked'] as const)(
@@ -257,10 +264,11 @@ describe('Sakura web metadata HTTP boundary', () => {
       '相遇',
     ]);
     const running = pipeline({ trusted: false, translate });
-    await running.submit(work!, run.signal);
+    const admission = running.submit(work!, run.signal);
     await Promise.resolve();
     expect(translate).not.toHaveBeenCalled();
     run.abort();
+    await expect(admission).rejects.toThrow();
     await running.drain();
     expect(state.metadataUnit?.status).toBe('pending');
     expect(posts).toEqual([]);

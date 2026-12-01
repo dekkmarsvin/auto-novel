@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { createLocalAdminClient } from '../src/runtimeClients';
 import { createBannerApi } from '../src/api';
 

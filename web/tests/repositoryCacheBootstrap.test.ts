@@ -6,7 +6,7 @@ import {
   setActivePinia,
 } from 'pinia';
 import { createApp, shallowRef } from 'vue';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const api = vi.hoisted(() => {
   vi.stubGlobal('window', new EventTarget());

@@ -2,7 +2,7 @@ import { PiniaColada, useQueryCache } from '@pinia/colada';
 import { createPinia, disposePinia } from 'pinia';
 import { createApp, effectScope, nextTick } from 'vue';
 import type { WhoamiUser } from '@novelia/web-kit';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const account = vi.hoisted(() => ({
   listeners: new Set<(user?: WhoamiUser) => void>(),
@@ -127,7 +127,7 @@ describe('private favorite pages across account changes', () => {
       );
       requests[0].resolve(page('alice'));
       await vi.waitFor(() =>
-        expect(query.data.value?.items[0].id).toBe('alice'),
+        expect(query.data.value?.items[0]).toMatchObject({ id: 'alice' }),
       );
       signIn(2);
       await nextTick();
@@ -137,7 +137,7 @@ describe('private favorite pages across account changes', () => {
         'Bearer test-2',
       );
       requests[1].resolve(page('bob'));
-      await vi.waitFor(() => expect(query.data.value?.items[0].id).toBe('bob'));
+      await vi.waitFor(() => expect(query.data.value?.items[0]).toMatchObject({ id: 'bob' }));
       expect(
         cache.getEntries({ key: [`${kind}-novel-list-favored`, 1] }),
       ).toHaveLength(0);

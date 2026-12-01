@@ -1,5 +1,5 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { GenericNovelId } from '../src/model/Common';
 
 const transport = vi.hoisted(() => ({ fetch: vi.fn() }));

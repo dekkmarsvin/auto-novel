@@ -1,6 +1,7 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import ReadHistoryView from '../src/pages/history/ReadHistoryView.vue';
 
 const boundary = vi.hoisted(() => ({
@@ -75,7 +76,8 @@ async function mount() {
   };
   const app = renderer.createApp({
     setup() {
-      controls = ReadHistoryView.setup!(
+      controls = setupBindings(
+        ReadHistoryView,
         { page: 3 },
         { expose() {}, emit() {} },
       ) as typeof controls;

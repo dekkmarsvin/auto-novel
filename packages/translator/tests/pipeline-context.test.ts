@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { TranslationPipeline } from '../src/pipeline/pipeline';
 import type { TranslateRequest } from '../src/types';
 

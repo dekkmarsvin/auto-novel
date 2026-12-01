@@ -33,6 +33,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:themeGlossaryId': [id?: string];
+  glossaryChange: [count: number];
 }>();
 
 const showConfirmModal = ref(false);
@@ -149,6 +150,7 @@ const submitGlossary = () => {
           delete targetGlossary[key];
         }
         Object.assign(targetGlossary, submitted.glossary);
+        emit('glossaryChange', Object.keys(submitted.glossary).length);
         emit('update:themeGlossaryId', submitted.themeGlossaryId);
         if (gnid.type === 'web') {
           queryCache.invalidateQueries({
@@ -292,6 +294,13 @@ const downloadGlossaryAsJsonFile = async () => {
   );
 };
 
+const rowChunks = computed(() => {
+  const rows = visibleTermRows.value;
+  const chunks = [];
+  for (let i = 0; i < rows.length; i += 50) chunks.push(rows.slice(i, i + 50));
+  return chunks;
+});
+
 defineExpose({
   isGlossaryChanged,
   resetState,
@@ -300,223 +309,230 @@ defineExpose({
 </script>
 
 <template>
-  <div class="novel-glossary-editor">
-    <div class="mb-4 flex max-w-125 flex-col gap-y-3">
-      <h3 class="heading-bar">编辑术语表</h3>
-      <template v-if="gnidHint">
-        <span class="text-default text-[12px]">{{ gnidHint }}</span>
+  <div class="novel-glossary-editor flex min-h-0 flex-1 flex-col">
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+      <div class="mb-4 flex max-w-125 flex-col gap-y-3">
+        <h3 class="heading-bar">编辑术语表</h3>
+        <template v-if="gnidHint">
+          <span class="text-default text-[12px]">{{ gnidHint }}</span>
 
-        <div v-if="gnid?.type !== 'local'" class="flex items-center gap-2">
-          <span>绑定的共用术语表：</span>
-          <USelect
-            :model-value="localThemeGlossaryId || NO_THEME_GLOSSARY_ID"
-            @update:model-value="
-              localThemeGlossaryId =
-                $event === NO_THEME_GLOSSARY_ID ? null : $event || null
-            "
-            :loading="themeGlossariesLoading"
-            :disabled="themeGlossariesLoading"
-            :items="[
-              { label: '无', value: NO_THEME_GLOSSARY_ID },
-              ...themeGlossaries.map((g) => ({
-                label: isCurrentAuthor(whoami, g.authorUsername)
-                  ? g.name
-                  : `${g.name}（${g.authorUsername}）`,
-                value: g.id,
-              })),
-            ]"
-            size="sm"
-            class="w-50"
-            aria-label="绑定的共用术语表"
+          <div v-if="gnid?.type !== 'local'" class="flex items-center gap-2">
+            <span>绑定的共用术语表：</span>
+            <USelect
+              :model-value="localThemeGlossaryId || NO_THEME_GLOSSARY_ID"
+              @update:model-value="
+                localThemeGlossaryId =
+                  $event === NO_THEME_GLOSSARY_ID ? null : $event || null
+              "
+              :loading="themeGlossariesLoading"
+              :disabled="themeGlossariesLoading"
+              :items="[
+                { label: '无', value: NO_THEME_GLOSSARY_ID },
+                ...themeGlossaries.map((g) => ({
+                  label: isCurrentAuthor(whoami, g.authorUsername)
+                    ? g.name
+                    : `${g.name}（${g.authorUsername}）`,
+                  value: g.id,
+                })),
+              ]"
+              size="sm"
+              class="w-50"
+              aria-label="绑定的共用术语表"
+            />
+          </div>
+          <span v-if="themeGlossariesLoading" class="text-muted">
+            载入共用术语表中…
+          </span>
+          <div v-else-if="themeGlossariesError" class="flex items-center gap-2">
+            <span class="text-error">共用术语表载入失败</span>
+            <ActionButton size="sm" :action="loadThemeGlossaries">
+              重试
+            </ActionButton>
+          </div>
+          <span v-else-if="selectedThemeMissing" class="text-warning">
+            绑定的共用术语表不存在，请重新选择。
+          </span>
+        </template>
+
+        <UFieldGroup size="sm" class="w-full">
+          <UInput
+            v-model="termsToAdd[0]"
+            placeholder="日文"
+            aria-label="日文术语"
+            :spellcheck="false"
+            class="min-w-0 flex-1"
           />
-        </div>
-        <span v-if="themeGlossariesLoading" class="text-muted">
-          载入共用术语表中…
-        </span>
-        <div v-else-if="themeGlossariesError" class="flex items-center gap-2">
-          <span class="text-error">共用术语表载入失败</span>
-          <ActionButton size="sm" :action="loadThemeGlossaries">
-            重试
+          <span
+            class="flex items-center border border-default px-2 text-muted"
+            aria-hidden="true"
+          >
+            =&gt;
+          </span>
+          <UInput
+            v-model="termsToAdd[1]"
+            placeholder="中文"
+            aria-label="中文翻译"
+            :spellcheck="false"
+            class="min-w-0 flex-1"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            @click="addTerm"
+            class="shrink-0 justify-center"
+          >
+            添加
+          </UButton>
+        </UFieldGroup>
+
+        <UTextarea
+          v-model="importGlossaryRaw"
+          size="sm"
+          placeholder="批量导入术语表"
+          :spellcheck="false"
+          :rows="1"
+          class="w-full"
+        />
+
+        <div class="flex items-center gap-x-3">
+          <ActionButton
+            class="rounded-md text-sm/4"
+            size="sm"
+            :action="exportGlossary"
+          >
+            导出
           </ActionButton>
+          <ActionButton
+            class="rounded-md text-sm/4"
+            size="sm"
+            :action="importGlossary"
+          >
+            导入
+          </ActionButton>
+          <ActionButton
+            class="rounded-md text-sm/4"
+            size="sm"
+            :action="downloadGlossaryAsJsonFile"
+          >
+            下载json文件
+          </ActionButton>
+          <UButton
+            v-if="whoami.isAdmin"
+            color="error"
+            size="sm"
+            variant="soft"
+            @click="clearTerm"
+            class="text-sm/4"
+          >
+            清空
+          </UButton>
         </div>
-        <span v-else-if="selectedThemeMissing" class="text-warning">
-          绑定的共用术语表不存在，请重新选择。
-        </span>
-      </template>
 
-      <UFieldGroup size="sm" class="w-full">
-        <UInput
-          v-model="termsToAdd[0]"
-          placeholder="日文"
-          aria-label="日文术语"
-          :spellcheck="false"
-          class="min-w-0 flex-1"
-        />
-        <span
-          class="flex items-center border border-default px-2 text-muted"
-          aria-hidden="true"
-        >
-          =&gt;
-        </span>
-        <UInput
-          v-model="termsToAdd[1]"
-          placeholder="中文"
-          aria-label="中文翻译"
-          :spellcheck="false"
-          class="min-w-0 flex-1"
-        />
-        <UButton
-          color="neutral"
-          variant="outline"
-          @click="addTerm"
-          class="shrink-0 justify-center"
-        >
-          添加
-        </UButton>
-      </UFieldGroup>
-
-      <UTextarea
-        v-model="importGlossaryRaw"
-        size="sm"
-        placeholder="批量导入术语表"
-        :spellcheck="false"
-        :rows="1"
-        class="w-full"
-      />
-
-      <div class="flex items-center gap-x-3">
-        <ActionButton
-          class="rounded-md text-sm/4"
-          size="sm"
-          :action="exportGlossary"
-        >
-          导出
-        </ActionButton>
-        <ActionButton
-          class="rounded-md text-sm/4"
-          size="sm"
-          :action="importGlossary"
-        >
-          导入
-        </ActionButton>
-        <ActionButton
-          class="rounded-md text-sm/4"
-          size="sm"
-          :action="downloadGlossaryAsJsonFile"
-        >
-          下载json文件
-        </ActionButton>
-        <UButton
-          v-if="whoami.isAdmin"
-          color="error"
-          size="sm"
-          variant="soft"
-          @click="clearTerm"
-          class="text-sm/4"
-        >
-          清空
-        </UButton>
+        <div class="flex items-center gap-x-3">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :disabled="deletedTerms.length === 0"
+            size="sm"
+            @click="undoDeleteTerm"
+            class="text-sm/4"
+          >
+            撤销删除
+          </UButton>
+          <span
+            class="text-muted text-[12px]"
+            v-if="lastDeletedTerm !== undefined"
+          >
+            {{ lastDeletedTerm }}
+          </span>
+        </div>
       </div>
 
-      <div class="flex items-center gap-x-3">
-        <UButton
-          color="neutral"
-          variant="outline"
-          :disabled="deletedTerms.length === 0"
-          size="sm"
-          @click="undoDeleteTerm"
-          class="text-sm/4"
+      <USelect
+        v-if="hasSharedTerms"
+        v-model="termFilter"
+        :items="termFilterOptions"
+        size="sm"
+        class="mb-2"
+        aria-label="术语筛选"
+      />
+      <div v-if="termRows.length !== 0" class="mb-4">
+        <div
+          v-for="(chunk, index) in rowChunks"
+          :key="index"
+          class="glossary-chunk"
+          :style="{ containIntrinsicSize: `auto ${chunk.length * 44}px` }"
         >
-          撤销删除
-        </UButton>
-        <span
-          class="text-muted text-[12px]"
-          v-if="lastDeletedTerm !== undefined"
-        >
-          {{ lastDeletedTerm }}
-        </span>
+          <table
+            class="content-table w-full rounded-[3px] border border-default text-[12px] [&>tbody>tr:nth-child(even)]:bg-surface"
+          >
+            <tbody>
+              <tr v-for="row in chunk" :key="row.jp">
+                <td>
+                  <ActionButton
+                    v-if="row.kind === 'shared'"
+                    size="sm"
+                    variant="link"
+                    square
+                    class="p-0"
+                    :action="() => overrideTerm(row.jp)"
+                    aria-label="在本书中覆盖此术语"
+                    :icon="EditOutlined"
+                    :ui="{ leadingIcon: 'size-4.5' }"
+                  />
+                  <ActionButton
+                    v-else
+                    color="error"
+                    size="sm"
+                    variant="link"
+                    square
+                    class="p-0"
+                    :action="() => deleteTerm(row.jp)"
+                    aria-label="删除"
+                    :icon="DeleteOutlineOutlined"
+                    :ui="{ leadingIcon: 'size-4.5' }"
+                  />
+                </td>
+                <td v-if="hasSharedTerms">
+                  <UBadge
+                    :color="termKindTag[row.kind].type"
+                    size="sm"
+                    variant="soft"
+                  >
+                    {{ termKindTag[row.kind].label }}
+                  </UBadge>
+                </td>
+                <td>{{ row.jp }}</td>
+                <td class="whitespace-nowrap">=&gt;</td>
+                <td class="pr-4!">
+                  <span v-if="row.kind === 'shared'" class="text-muted">
+                    {{ selectedThemeGlossary[row.jp] }}
+                  </span>
+                  <template v-else>
+                    <UInput
+                      v-model="glossary[row.jp]"
+                      size="xs"
+                      placeholder="请输入中文翻译"
+                      variant="none"
+                      class="w-full"
+                    />
+                    <span
+                      v-if="row.kind === 'override'"
+                      class="text-muted text-[11px] line-through"
+                    >
+                      共用：{{ selectedThemeGlossary[row.jp] }}
+                    </span>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
-
-    <USelect
-      v-if="hasSharedTerms"
-      v-model="termFilter"
-      :items="termFilterOptions"
-      size="sm"
-      class="mb-2"
-      aria-label="术语筛选"
-    />
-    <UScrollArea
-      v-if="termRows.length !== 0"
-      class="mb-4 max-h-[400px] max-w-[500px]"
+    <div
+      class="flex shrink-0 justify-end border-t border-default bg-default px-4 py-4 sm:px-6"
     >
-      <table
-        class="content-table w-full rounded-[3px] border border-default text-[12px] [&>tbody>tr:nth-child(even)]:bg-surface"
-      >
-        <tbody>
-          <tr v-for="row in visibleTermRows" :key="row.jp">
-            <td>
-              <ActionButton
-                v-if="row.kind === 'shared'"
-                size="sm"
-                variant="link"
-                square
-                class="p-0"
-                :action="() => overrideTerm(row.jp)"
-                aria-label="在本书中覆盖此术语"
-                :icon="EditOutlined"
-                :ui="{ leadingIcon: 'size-4.5' }"
-              />
-              <ActionButton
-                v-else
-                color="error"
-                size="sm"
-                variant="link"
-                square
-                class="p-0"
-                :action="() => deleteTerm(row.jp)"
-                aria-label="删除"
-                :icon="DeleteOutlineOutlined"
-                :ui="{ leadingIcon: 'size-4.5' }"
-              />
-            </td>
-            <td v-if="hasSharedTerms">
-              <UBadge
-                :color="termKindTag[row.kind].type"
-                size="sm"
-                variant="soft"
-              >
-                {{ termKindTag[row.kind].label }}
-              </UBadge>
-            </td>
-            <td>{{ row.jp }}</td>
-            <td class="whitespace-nowrap">=&gt;</td>
-            <td class="pr-4!">
-              <span v-if="row.kind === 'shared'" class="text-muted">
-                {{ selectedThemeGlossary[row.jp] }}
-              </span>
-              <template v-else>
-                <UInput
-                  v-model="glossary[row.jp]"
-                  size="xs"
-                  placeholder="请输入中文翻译"
-                  variant="none"
-                  class="w-full"
-                />
-                <span
-                  v-if="row.kind === 'override'"
-                  class="text-muted text-[11px] line-through"
-                >
-                  共用：{{ selectedThemeGlossary[row.jp] }}
-                </span>
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </UScrollArea>
-
-    <div class="flex max-w-125 flex-wrap justify-end gap-x-3 gap-y-2">
       <ActionButton
         color="primary"
         :action="() => submitGlossary()"
@@ -535,3 +551,9 @@ defineExpose({
     />
   </div>
 </template>
+
+<style scoped>
+.glossary-chunk {
+  content-visibility: auto;
+}
+</style>

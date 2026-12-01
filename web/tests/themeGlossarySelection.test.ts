@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import * as Vue from 'vue';
 import USelect from '@nuxt/ui/components/Select.vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import GlossaryButton from '../src/components/GlossaryButton.vue';
 import NovelGlossaryEditor from '../src/components/NovelGlossaryEditor.vue';
 import { GenericNovelId } from '../src/model/Common';
@@ -127,7 +128,7 @@ it.each([
     const Client = {
       ...component,
       setup(props: unknown, context: unknown) {
-        controls = component.setup(props, context) as typeof controls;
+        controls = setupBindings(component, props, context) as typeof controls;
         return { ...controls };
       },
       render: Vue.compile(template.replaceAll('(event: Event)', '(event)')),

@@ -1,15 +1,23 @@
 <script lang="ts" setup>
 import CEmpty from '@/components/CEmpty.vue';
 import { vHorizontalDrag } from '@/util/dragScroll';
-import { getApiErrorMessage, Toast, XPage, XTime } from '@novelia/web-kit';
+import {
+  getApiErrorMessage,
+  Toast,
+  XImage,
+  XImageGroup,
+  XPage,
+  XTime,
+} from '@novelia/web-kit';
 import { EditNoteOutlined, LanguageOutlined } from '@vicons/material';
 import { createReusableTemplate } from '@vueuse/core';
 
 import { externalImageUrls } from '@/config';
+import CommunityComments from '@/components/CommunityComments.vue';
 import { subjectKeys } from '@/api/commentSubject';
 import { GenericNovelId } from '@/model/Common';
 import type { VolumeJpDto } from '@/model/WenkuNovel';
-import NovelBottomTabs from '@/pages/novel/components/NovelBottomTabs.vue';
+import NovelGlossaryButton from './components/NovelGlossaryButton.vue';
 import { useIsWideScreen } from '@/pages/util';
 import { WenkuNovelRepo } from '@/repos';
 import { useSettingStore, useWhoamiStore } from '@/stores';
@@ -58,7 +66,7 @@ function normalize(title: string) {
     .replace(/\d+/g, (m) => m.padStart(2, '0')) // \d+ -> \d+
     .replace(/\[[^\]]*\]/g, '') // 移除 [..]
     .replace(/【[^】]*】/g, '') // 移除 【..】
-    .replace(/\([^\)]*\)/g, '') // 移除 (..)
+    .replace(/\([^)]*\)/g, '') // 移除 (..)
     .replace(/\s+/g, ''); // 去除空格
 }
 function sortJpVolumes(volumeJp: VolumeJpDto[]) {
@@ -73,9 +81,14 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
 <template>
   <DefineTagGroup v-slot="{ label, tags }">
     <div class="flex gap-x-3" v-if="tags.length > 0">
-      <n-tag :bordered="false" size="small">
+      <UBadge
+        color="neutral"
+        variant="soft"
+        size="md"
+        class="shrink-0 self-start font-normal"
+      >
         {{ label }}
-      </n-tag>
+      </UBadge>
       <div class="flex flex-wrap gap-1">
         <router-link v-for="tag of tags" :key="tag" :to="buildSearchLink(tag)">
           <novel-tag :tag="tag" />
@@ -89,7 +102,7 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
     :style="{
       backgroundImage: `url(${novel.cover})`,
     }"
-    class="w-full bg-cover bg-position-[center_15%] [clip:rect(0,auto,auto,0)]"
+    class="w-full bg-cover bg-position-[center_15%]"
   >
     <div class="relative isolate h-full w-full backdrop-blur-sm">
       <!-- 渐变遮罩固定透明度，背景色沿用全局主题过渡。 -->
@@ -100,7 +113,7 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
       <div class="mx-auto w-full max-w-5xl px-3 sm:px-8">
         <div class="flex gap-x-3 pt-5 pb-5.25">
           <div class="flex-[0_0_160px]">
-            <n-image
+            <XImage
               width="160"
               :src="
                 novel.cover
@@ -108,7 +121,6 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
                   : externalImageUrls.wenkuCoverPlaceholder
               "
               alt="cover"
-              show-toolbar-tooltip
               class="rounded-[2px]"
             />
           </div>
@@ -201,12 +213,10 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
         最新出版于
         <XTime :time="novel.latestPublishAt * 1000" format="yyyy-MM-dd" />
       </p>
-      <!-- eslint-disable vue/no-v-html -->
       <p
         class="my-4 text-sm leading-[1.6] text-default first:mt-0 last:mb-0"
         v-html="novel.introduction.replace(/\n/g, '<br />')"
       />
-      <!-- eslint-enable vue/no-v-html -->
 
       <div class="flex flex-wrap gap-1">
         <router-link
@@ -220,9 +230,9 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
 
       <template v-if="novel.volumes.length">
         <UScrollArea orientation="horizontal" v-horizontal-drag class="mt-4">
-          <n-image-group show-toolbar-tooltip>
+          <XImageGroup>
             <div class="mb-4 flex gap-1">
-              <n-image
+              <XImage
                 v-for="volume of novel.volumes"
                 :key="volume.asin"
                 width="104"
@@ -233,118 +243,107 @@ function sortJpVolumes(volumeJp: VolumeJpDto[]) {
                 class="w-[104px] flex-[0_0_104px] rounded-[2px]"
               />
             </div>
-          </n-image-group>
+          </XImageGroup>
         </UScrollArea>
       </template>
 
-      <NovelBottomTabs
-        :gnid="GenericNovelId.wenku(novelId)"
-        :glossary="novel.glossary"
-        v-model:theme-glossary-id="novel.themeGlossaryId"
-        :site="subjectKeys.novel.wenku(novelId)"
-        :hide-comment="setting.hideCommmentWenkuNovel"
-        :locked="false"
-      >
-        <template #commentNotice>
-          <UAlert
-            color="warning"
-            variant="soft"
-            icon="i-lucide-triangle-alert"
-            title="公告"
-            :ui="{ description: 'break-words' }"
-            role="alert"
-            class="mb-3"
+      <section class="mt-6">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <NovelGlossaryButton
+            :gnid="GenericNovelId.wenku(novelId)"
+            :glossary="novel.glossary"
+            v-model:theme-glossary-id="novel.themeGlossaryId"
+          />
+          <DownloadOptionsButton v-if="whoami.isSignedIn" />
+          <upload-button
+            v-if="whoami.isSignedIn"
+            :allow-zh="whoami.isAdmin"
+            :novel-id="novelId"
+          />
+        </div>
+
+        <template v-if="whoami.isSignedIn">
+          <TranslateOptions
+            ref="translateOptions"
+            v-model:theme-glossary-id="novel.themeGlossaryId"
+            :gnid="GenericNovelId.wenku(novelId)"
+            class="mt-4"
+          />
+          <USeparator class="mx-0 mt-4 mb-0" />
+
+          <div
+            class="divide-y divide-default leading-[1.6] text-default text-sm"
           >
-            <template #description>
-              近期有人在评论区到处冒充文库本的上传者，请勿相信此类评论（世界很奇妙吧，啥人都有）
-            </template>
-          </UAlert>
-        </template>
-
-        <template #wenkuToc>
-          <template v-if="whoami.isSignedIn">
-            <br />
-            <upload-button :allow-zh="whoami.isAdmin" :novel-id="novelId" />
-
-            <TranslateOptions
-              ref="translateOptions"
-              :gnid="GenericNovelId.wenku(novelId)"
-              v-model:theme-glossary-id="novel.themeGlossaryId"
-              class="mt-4"
-            />
-            <div class="mt-4 flex flex-wrap gap-x-3 gap-y-2">
-              <DownloadOptionsButton class="rounded-md" />
-            </div>
-            <USeparator class="mx-0 mt-4 mb-0" />
-
             <div
-              class="divide-y divide-default leading-[1.6] text-default text-sm"
+              class="relative min-w-0 py-3"
+              v-for="volume of sortJpVolumes(novel.volumeJp)"
+              :key="volume.volumeId"
             >
-              <div
-                class="relative min-w-0 py-3"
-                v-for="volume of sortJpVolumes(novel.volumeJp)"
-                :key="volume.volumeId"
-              >
-                <WenkuVolume
-                  :novel-id="novelId"
-                  :volume="volume"
-                  :get-params="() => translateOptions!.getTranslateTaskParams()"
-                  @delete="deleteVolume(volume.volumeId)"
-                />
-              </div>
+              <WenkuVolume
+                :novel-id="novelId"
+                :volume="volume"
+                :get-params="() => translateOptions!.getTranslateTaskParams()"
+                @delete="deleteVolume(volume.volumeId)"
+              />
             </div>
+          </div>
 
-            <template v-if="whoami.isAdmin">
-              <USeparator class="m-0" />
+          <template v-if="whoami.isAdmin">
+            <USeparator class="m-0" />
 
-              <ul class="content-list">
-                <li v-for="volumeId in novel.volumeZh" :key="volumeId">
-                  <ULink
-                    :href="`/files-wenku/${novelId}/${encodeURIComponent(volumeId)}`"
-                    target="_blank"
-                    :download="volumeId"
-                    external
-                  >
-                    {{ volumeId }}
-                  </ULink>
+            <ul class="content-list">
+              <li v-for="volumeId in novel.volumeZh" :key="volumeId">
+                <ULink
+                  :href="`/files-wenku/${novelId}/${encodeURIComponent(volumeId)}`"
+                  target="_blank"
+                  :download="volumeId"
+                  external
+                >
+                  {{ volumeId }}
+                </ULink>
 
-                  <ConfirmActionButton
-                    v-if="whoami.asAdmin"
-                    :hint="`真的要删除《${volumeId}》吗？`"
-                    color="error"
-                    variant="link"
-                    class="ml-4 p-0 leading-none"
-                    label="删除"
-                    :action="() => deleteVolume(volumeId)"
-                  />
-                </li>
-              </ul>
-            </template>
-
-            <CEmpty
-              inline
-              v-if="novel.volumeJp.length === 0 && novel.volumeZh.length === 0"
-              title="请不要创建一个空页面"
-            />
-
-            <CEmpty
-              inline
-              v-if="
-                !whoami.isAdmin &&
-                novel.volumeJp.length === 0 &&
-                novel.volumeZh.length > 0
-              "
-              title="网站已撤下中文小说板块，请上传日文生成翻译"
-            />
+                <ConfirmActionButton
+                  v-if="whoami.asAdmin"
+                  :hint="`真的要删除《${volumeId}》吗？`"
+                  color="error"
+                  variant="link"
+                  class="ml-4 p-0 leading-none"
+                  label="删除"
+                  :action="() => deleteVolume(volumeId)"
+                />
+              </li>
+            </ul>
           </template>
-          <p
-            class="my-4 text-sm leading-[1.6] text-default first:mt-0 last:mb-0"
-            v-else
-          >
-            游客无法查看内容，请先登录。
-          </p>
+
+          <CEmpty
+            inline
+            v-if="novel.volumeJp.length === 0 && novel.volumeZh.length === 0"
+            title="请不要创建一个空页面"
+          />
+
+          <CEmpty
+            inline
+            v-if="
+              !whoami.isAdmin &&
+              novel.volumeJp.length === 0 &&
+              novel.volumeZh.length > 0
+            "
+            title="网站已撤下中文小说板块，请上传日文生成翻译"
+          />
         </template>
-      </NovelBottomTabs>
+        <p
+          class="my-4 text-sm leading-[1.6] text-default first:mt-0 last:mb-0"
+          v-else
+        >
+          游客无法查看内容，请先登录。
+        </p>
+      </section>
+
+      <CommunityComments
+        :hide-comment="setting.hideCommmentWenkuNovel"
+        :site="subjectKeys.novel.wenku(novelId)"
+        warning="请勿相信任何自称上传者的言论"
+      />
     </template>
   </XPage>
 </template>

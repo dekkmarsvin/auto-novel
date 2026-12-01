@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const boundary = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('idb', () => ({ openDB: boundary.open }));

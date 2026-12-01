@@ -103,6 +103,14 @@ or a parallel cache framework. Preserve novel-specific overrides and verify Web
 and Wenku consumers. Auth and SDK sources remain unchanged; deliver only changed
 application containers after exact-head checks and recoverable rollout evidence.
 
+The December sync through `54bad223` adopts the shared reader, chapter list,
+Nuxt UI and Vite+ workspace. Fork behavior follows the new integration points:
+the glossary drawer owns draft/navigation protection and the workspace section
+owns the worker editor across row renames. Web and Admin use the upstream SDK
+pin while Auth keeps its independent release. The [December sync
+manifest](../sync/2026-12-01-upstream-54bad223.md) records the revisions,
+selection and verification.
+
 Consequences:
 
 - Upstream merges must preserve fork invariants and run `.\scripts\check-fork-invariants.ps1`.

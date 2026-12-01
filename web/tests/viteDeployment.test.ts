@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import type { ProxyOptions, UserConfig } from 'vite';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import viteConfig from '../vite.config';
 
 const fixture = vi.hoisted(() => ({ env: {} as Record<string, string> }));
@@ -34,11 +34,12 @@ describe('deployment Vite configuration', () => {
       const { scripts } = JSON.parse(
         readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
       );
-      fixture.env.VITE_API_MODE =
-        scripts[`dev:${mode}`].match(/VITE_API_MODE=(\w+)/)[1];
-      // The removed upstream switch must not override the host's three modes.
-      fixture.env.VITE_LOCAL_API = 'false';
-      const config = configure({ command: 'serve', mode: 'development' });
+      const cliMode = scripts[`dev:${mode}`].match(/--mode ([\w-]+)/)[1];
+      fixture.env.VITE_API_MODE = 'remote';
+      const config = configure({ command: 'serve', mode: cliMode });
+      expect(config.define?.['import.meta.env.VITE_API_MODE']).toBe(
+        JSON.stringify(mode),
+      );
       const api = proxy(config, '/api');
       expect(api.target).toBe(target);
       expect(api.rewrite?.('/api/novel') ?? '/api/novel').toBe(path);

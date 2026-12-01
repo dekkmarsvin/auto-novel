@@ -1,5 +1,5 @@
 import { effectScope } from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { useGptPipelinePersistence } from '../src/stores/gptPipelinePersistence';
 import {

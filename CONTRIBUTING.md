@@ -39,7 +39,7 @@ pnpm build   # 构建工作区包和前端
 
 ## 前端开发
 
-基于 Vue 3 / TypeScript / Vite / [Naive UI](https://www.naiveui.com/zh-CN) 构建。
+基于 Vue 3 / TypeScript / Vite+ / Nuxt UI 构建。
 
 在仓库根目录执行：
 

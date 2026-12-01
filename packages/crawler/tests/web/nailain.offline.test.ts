@@ -1,5 +1,5 @@
 import ky from 'ky';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { CrawlerAuthError, CrawlerHttpError } from '../../src/errors';
 import { Nailain } from '../../src/web/nailain';
 

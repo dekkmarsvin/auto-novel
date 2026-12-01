@@ -5,6 +5,7 @@ const props = defineProps<{
   value: TranslatorId[];
   showOrder?: boolean;
   twoLine?: boolean;
+  variant?: 'list' | 'table';
 }>();
 const emit = defineEmits<{
   'update:value': [TranslatorId[]];
@@ -16,15 +17,8 @@ const translationOptions: { label: string; value: TranslatorId }[] = [
   { label: 'Sakura', value: 'sakura' },
 ];
 
-const toggleTranslator = (id: TranslatorId) => {
-  if (props.value.includes(id)) {
-    emit(
-      'update:value',
-      props.value.filter((it) => it !== id),
-    );
-  } else {
-    props.value.push(id);
-  }
+const updateValue = (value: TranslatorId[]) => {
+  emit('update:value', value);
 };
 
 const calculateTranslatorOrderLabel = (id: TranslatorId) => {
@@ -38,25 +32,25 @@ const calculateTranslatorOrderLabel = (id: TranslatorId) => {
 </script>
 
 <template>
-  <UFieldGroup>
-    <UButton
-      v-for="option in translationOptions"
-      :key="option.value"
-      :tabindex="-1"
-      variant="outline"
-      :color="value.includes(option.value) ? 'primary' : 'neutral'"
-      :aria-pressed="value.includes(option.value)"
-      :value="option.value"
-      @click="toggleTranslator(option.value)"
-      :class="{ 'h-12': twoLine }"
-    >
-      <span>
-        {{ option.label }}
-        <template v-if="showOrder === true">
-          <br v-if="twoLine" />
-          {{ calculateTranslatorOrderLabel(option.value) }}
-        </template>
-      </span>
-    </UButton>
-  </UFieldGroup>
+  <UCheckboxGroup
+    :model-value="value"
+    :items="translationOptions"
+    orientation="horizontal"
+    :variant="variant ?? 'table'"
+    :indicator="variant === 'list' ? 'start' : 'hidden'"
+    :ui="{
+      fieldset: 'flex-wrap',
+      // 双行保持自然高度，避免固定高度和垂直居中改变第一行的位置。
+      item: variant === 'list' ? undefined : 'px-2 py-1',
+    }"
+    @update:model-value="updateValue"
+  >
+    <template #label="{ item }">
+      {{ item.label }}
+      <template v-if="showOrder">
+        <br v-if="twoLine" />
+        {{ calculateTranslatorOrderLabel(item.value) }}
+      </template>
+    </template>
+  </UCheckboxGroup>
 </template>

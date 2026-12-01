@@ -4,7 +4,7 @@ import { CrawlerService } from '@/services/crawler';
 import { createCrawlerRouter } from '@/services/routes';
 import type { Server } from 'node:http';
 import { once } from 'node:events';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 
 import { mountAdminRoutes } from '@/adminRoutes';
 import { ProxyManager } from '@/services/proxy/manager';

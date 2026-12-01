@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { useGptPipelinePersistence } from '../src/stores/gptPipelinePersistence';
 import {
   migrateGptWorkers,
@@ -120,7 +121,8 @@ it('keeps production imports when a stale drag updates the new worker section', 
         { storage, locks },
       );
       boundary.store = { ref: persistence.ref };
-      controls = WorkerSection.setup!(
+      controls = setupBindings(
+        WorkerSection,
         {
           translatorId: 'gpt',
           workerStates: new Map(),

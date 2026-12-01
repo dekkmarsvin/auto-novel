@@ -1,7 +1,7 @@
 import * as Vue from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import BookshelfMenu from '../src/pages/bookshelf/components/BookshelfMenu.vue';
 
 const boundary = vi.hoisted(() => ({ signedIn: true }));

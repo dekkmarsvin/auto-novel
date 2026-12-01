@@ -37,6 +37,18 @@ const readerSettingStore = useReaderSettingStore();
 const { readerSetting } = storeToRefs(readerSettingStore);
 
 const onGlobalClick = (event: MouseEvent) => {
+  // 保留正文内控件的原生操作，选中文字时也不触发阅读手势。
+  if (
+    event.defaultPrevented ||
+    (event.target instanceof Element &&
+      event.target.closest(
+        'a, button, summary, input, select, textarea, label, audio, video, [role="button"], [role="link"], [role="textbox"], [contenteditable]:not([contenteditable="false"])',
+      )) ||
+    window.getSelection()?.toString()
+  ) {
+    return;
+  }
+
   const scrollBy = (y: number) => {
     window.scrollBy({
       top: y * window.innerHeight,
@@ -85,7 +97,7 @@ const onGlobalClick = (event: MouseEvent) => {
     :ui="{ content: 'h-auto max-h-[calc(100dvh-3rem)]' }"
   >
     <template #content>
-      <div class="my-1 flex w-full flex-wrap pb-[env(safe-area-inset-bottom)]">
+      <div class="my-1 flex w-full flex-wrap">
         <div class="flex-[1_1_0px]">
           <side-button
             variant="ghost"

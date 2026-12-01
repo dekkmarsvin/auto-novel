@@ -1,4 +1,5 @@
 FROM node:24-alpine AS deps
+ENV VP_GIT_HOOKS=0
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
@@ -15,6 +16,7 @@ FROM deps AS builder
 ARG VITE_COMMIT_SHA=unknown
 ARG VITE_GIT_REPOSITORY=dekkmarsvin/auto-novel
 ARG VITE_BUILD_TIME
+COPY vite.config.ts ./
 COPY packages/crawler/ ./packages/crawler/
 COPY packages/translator/ ./packages/translator/
 COPY web/ ./web/

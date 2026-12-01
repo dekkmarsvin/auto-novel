@@ -23,20 +23,23 @@ export function getPreviousSource(
   let source = '';
   for (let i = end - 1; i >= 0; i--) {
     source = lines[i] + (i < end - 1 ? '\n' : '') + source;
-    if (source.length >= maxLength) return source.slice(-maxLength);
+    if (source.length >= maxLength) {
+      // 截断点可能落在代理对中间，跳过残留的低代理项。
+      return source.slice(-maxLength).replace(/^[\uDC00-\uDFFF]/, '');
+    }
   }
   return source;
 }
 
-export namespace RegexUtil {
+export const RegexUtil = (() => {
   const englishChars = /[a-z]|[A-Z]/;
-  export const hasEnglishChars = (str: string) => englishChars.test(str);
+  const hasEnglishChars = (str: string) => englishChars.test(str);
 
   const hanzi = /[\u4E00-\u9FAF]/;
-  export const hasHanzi = (str: string) => hanzi.test(str);
+  const hasHanzi = (str: string) => hanzi.test(str);
 
   const kanaChars = /[\u3041-\u3096]|[\u30A1-\u30FA]/;
-  export const hasKanaChars = (str: string) => kanaChars.test(str);
+  const hasKanaChars = (str: string) => kanaChars.test(str);
 
   // U+1100–U+11FF: Hangul Jamo
   // U+3130–U+318F: Hangul Compatibility Jamo
@@ -56,37 +59,14 @@ export namespace RegexUtil {
   const hangulSyllables = /[\uAC00-\uD7AF]/;
 
   // https://en.wikipedia.org/wiki/Hangul#Unicode
-  export const hasHangulChars = (str: string) =>
+  const hasHangulChars = (str: string) =>
     hangulSyllables.test(str) ||
     hangulJamo.test(str) ||
     hangulEnclosed.test(str) ||
     hangulHalfWidth.test(str);
-}
 
-export const detectChinese = (text: string) => {
-  const reChinese =
-    /[:|#| |0-9|\u4e00-\u9fa5|\u3002|\uff1f|\uff01|\uff0c|\u3001|\uff1b|\uff1a|\u201c|\u201d|\u2018|\u2019|\uff08|\uff09|\u300a|\u300b|\u3008|\u3009|\u3010|\u3011|\u300e|\u300f|\u300c|\u300d|\ufe43|\ufe44|\u3014|\u3015|\u2026|\u2014|\uff5e|\ufe4f|\uffe5]/;
-
-  // not calculate url
-  text = text.replace(/(h?ttps?:\/\/[^\s]+)/gi, '');
-
-  let zh = 0,
-    jp = 0,
-    en = 0;
-  for (const c of text) {
-    if (reChinese.test(c)) {
-      zh++;
-    } else if (RegexUtil.hasKanaChars(c)) {
-      jp++;
-    } else if (RegexUtil.hasEnglishChars(c)) {
-      en++;
-    }
-  }
-  const pZh = zh / text.length,
-    pJp = jp / text.length,
-    pEn = en / text.length;
-  return pZh > 0.75 || (pZh > pJp && pZh > pEn * 2 && pJp < 0.1);
-};
+  return { hasEnglishChars, hasHanzi, hasKanaChars, hasHangulChars };
+})();
 
 export const safeJson = <T extends object>(text: string) => {
   try {

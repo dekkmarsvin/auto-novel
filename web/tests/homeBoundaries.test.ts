@@ -1,10 +1,11 @@
+import { setupBindings } from './sfcSetup';
 import { PiniaColada } from '@pinia/colada';
 import { createPinia, disposePinia } from 'pinia';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { readFileSync } from 'node:fs';
 import type { WhoamiUser } from '@novelia/web-kit';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 // Finish cold SFC/module compilation before cases install pending API fixtures.
 import Home from '../src/pages/home/HomeView.vue';
 
@@ -68,30 +69,6 @@ vi.mock('../src/repos', async () => {
 vi.mock('../src/pages/util', async () => ({
   useBreakPoints: () => ({ smaller: () => Vue.ref(false) }),
 }));
-vi.mock('naive-ui', () => {
-  const pass = Vue.defineComponent({
-    setup:
-      (_props, { attrs, slots }) =>
-      () =>
-        Vue.h('div', attrs, slots.default?.()),
-  });
-  return Object.fromEntries(
-    [
-      'NFlex',
-      'NButton',
-      'NInput',
-      'NInputGroup',
-      'NH1',
-      'NA',
-      'NP',
-      'NIcon',
-      'NDivider',
-      'NQrCode',
-    ]
-      .map((key) => [key, pass])
-      .concat([['useThemeVars', () => ({ bodyColor: '#fff' })]]),
-  );
-});
 vi.mock('../src/pages/home/PanelWebNovel.vue', () => ({
   default: Vue.defineComponent({
     props: ['novels', 'error'],
@@ -127,11 +104,12 @@ vi.mock('../src/components/SectionHeader.vue', () => ({
   default: { render: () => Vue.h('div') },
 }));
 vi.mock('../src/components/Bulletin.vue', () => ({
-  default: {
-    render() {
-      return Vue.h('div', {}, this.$slots.default?.());
-    },
-  },
+  default: Vue.defineComponent({
+    setup:
+      (_, { slots }) =>
+      () =>
+        Vue.h('div', slots.default?.()),
+  }),
 }));
 
 interface HostNode {
@@ -245,7 +223,7 @@ async function setup() {
   const ClientHome = {
     ...Home,
     setup(props: unknown, context: unknown) {
-      return { ...Home.setup(props, context) };
+      return { ...setupBindings(Home, props, context) };
     },
     render: Vue.compile(template),
   };

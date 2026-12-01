@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'fs/promises';
 
-import { ProviderIdSchema } from './services/providers';
+import { ProviderConfigIdSchema } from '@/services/providers';
 import * as z from 'zod';
 import { HeaderSchema, ProxyConfigSchema } from '@/services';
 
@@ -17,10 +17,7 @@ export const ConfigSchema = z
     adminToken: z.string().min(16).optional(),
     defaultProxies: z.array(ProxyConfigSchema).default([]),
     providerConfig: z
-      .partialRecord(
-        z.enum([...ProviderIdSchema.options, 'default']),
-        ProviderConfigSchema,
-      )
+      .partialRecord(ProviderConfigIdSchema, ProviderConfigSchema)
       .optional(),
   })
   .strict();

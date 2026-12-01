@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import GlossaryButton from '../src/components/GlossaryButton.vue';
 import { GenericNovelId } from '../src/model/Common';
 
@@ -64,7 +65,7 @@ function mount() {
   const emit = vi.fn();
   const app = renderer.createApp({
     setup() {
-      controls = GlossaryButton.setup!(props, {
+      controls = setupBindings(GlossaryButton, props, {
         expose() {},
         emit,
       }) as typeof controls;

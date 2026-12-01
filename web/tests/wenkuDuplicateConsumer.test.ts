@@ -1,6 +1,7 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import WenkuNovelEdit from '../src/pages/novel/WenkuNovelEdit.vue';
 
 const boundary = vi.hoisted(() => ({ list: vi.fn(), warning: vi.fn() }));
@@ -56,7 +57,8 @@ async function mount() {
   };
   const app = renderer.createApp({
     setup() {
-      controls = WenkuNovelEdit.setup!(
+      controls = setupBindings(
+        WenkuNovelEdit,
         { novelId: undefined },
         { expose() {}, emit() {} },
       ) as typeof controls;

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import * as Vue from 'vue';
 import UForm from '@nuxt/ui/components/Form.vue';
 import UFormField from '@nuxt/ui/components/FormField.vue';
 import UInput from '@nuxt/ui/components/Input.vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { GptPipelineWorker } from '../src/model/Translator';
 import Modal from '../src/pages/workspace/worker/GptWorkerDialog.vue';
@@ -22,10 +23,6 @@ vi.mock('../src/stores', () => ({
 vi.mock('@novelia/web-kit', () => ({
   Toast: { success: boundary.success, warning: boundary.warning },
 }));
-vi.mock(
-  '@auto-novel/translator',
-  async () => import('../../packages/translator/src/translator/llm-profiles'),
-);
 
 const storageKey = 'workspace-gpt-pipeline';
 const worker = (id: string): GptPipelineWorker => ({
@@ -165,7 +162,7 @@ function mountDialog(tab: Context, id = 'one') {
   const ClientModal = {
     ...Modal,
     setup(props: unknown, setupContext: unknown) {
-      controls = Modal.setup(props, setupContext) as typeof controls;
+      controls = setupBindings(Modal, props, setupContext) as typeof controls;
       return { ...controls };
     },
     render: Vue.compile(template.replaceAll(' as HTMLInputElement', '')),
@@ -173,7 +170,7 @@ function mountDialog(tab: Context, id = 'one') {
   const originalWorker = tab.store.ref.value.workers.find((w) => w.id === id)!;
   const app = Vue.createApp({
     render: () =>
-      Vue.h(ClientModal, {
+      Vue.h(ClientModal as Vue.Component, {
         show: show.value,
         worker:
           tab.store.ref.value.workers.find((w) => w.id === id) ??
@@ -247,7 +244,11 @@ describe('GPT dialog opening baseline with coordinated persistence', () => {
       const dialog = mountDialog(a);
       dialog.controls.formValue.value.key = 'synthetic-local-draft';
       const remote = b.store.ref.value.workers[0];
-      if (field === 'profile') remote.profile!.values!.reasoning_effort = 'max';
+      if (field === 'profile')
+        remote.profile = {
+          id: 'deepseek',
+          values: { reasoning_effort: 'max' },
+        };
       else if (field === 'endpoint') remote.endpoint = 'https://remote.test/v1';
       else remote.key = 'synthetic-remote';
       expect(await b.store.persisted()).toBe(true);
@@ -345,6 +346,30 @@ describe('GPT dialog opening baseline with coordinated persistence', () => {
       'synthetic-local-draft',
     );
     expect(boundary.warning).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reopened draft when a previous save completes under the storage lock', async () => {
+    const { storage, locks, a } = await setupTabs();
+    const dialog = mountDialog(a);
+    const unlock = locks.hold();
+    try {
+      dialog.controls.formValue.value.key = 'first-save';
+      dialog.submit();
+      await vi.waitFor(() => expect(a.store.persisted).toHaveBeenCalledOnce());
+      dialog.show.value = false;
+      await Vue.nextTick();
+      dialog.show.value = true;
+      await Vue.nextTick();
+      dialog.controls.formValue.value.key = 'second-draft';
+    } finally {
+      unlock();
+    }
+    await vi.waitFor(() => expect(dialog.controls.saving.value).toBe(false));
+    expect(JSON.parse(storage.getItem(storageKey)!).workers[0].key).toBe(
+      'first-save',
+    );
+    expect(dialog.draftKey()).toBe('second-draft');
+    expect(dialog.closed).not.toHaveBeenCalled();
   });
 
   it('has one confirmed winner when two real forms race before any storage event', async () => {

@@ -1,5 +1,5 @@
 import type { ProxyOptions, UserConfig } from 'vite';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vite-plus/test';
 import viteConfig from '../vite.config';
 
 const fixture = vi.hoisted(() => ({ env: {} as Record<string, string> }));

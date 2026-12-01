@@ -5,7 +5,7 @@ import type {
   TranslateRequest,
   Translator,
 } from '@/types';
-import { detectChinese, getPreviousSource, isAbortError } from '@/utils';
+import { getPreviousSource, isAbortError, randomUUID } from '@/utils';
 
 import { createPiAiCompletion, type PiAiProtocol } from './llm-client';
 import { TranslationRejected } from '@/errors';
@@ -35,6 +35,7 @@ export class OpenAiTranslator implements Translator {
   private model: string;
   private profileParams: Record<string, unknown>;
   private reasoningEffort: string;
+  private readonly sessionId = randomUUID();
   private promptBuilder: PromptBuilder;
   readonly log: Logger;
 
@@ -69,8 +70,8 @@ export class OpenAiTranslator implements Translator {
     if (lines.length === 0) return [];
 
     const result = await this.translateLines(lines, context, signal);
-    if (!detectChinese(result.join(' '))) {
-      throw new TranslationRejected('language', '输出语言不是中文');
+    if (result.every((line) => line.trim().length === 0)) {
+      throw new TranslationRejected('lines', '译文为空');
     }
     return result;
   }
@@ -120,6 +121,7 @@ export class OpenAiTranslator implements Translator {
       model: this.model,
       messages,
       requestParams: this.profileParams,
+      sessionId: this.sessionId,
       signal,
     });
     if (completion.reasoning) {

@@ -1,7 +1,7 @@
 import { createPinia } from 'pinia';
 import { PiniaColada } from '@pinia/colada';
-import { createApp, createRenderer, h, nextTick, defineComponent } from 'vue';
-import { describe, expect, it, vi } from 'vitest';
+import { createApp, h, nextTick, defineComponent } from 'vue';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { commentsAvailable, community } from '../src/config';
 import { lazyCommunityApi } from '../src/community';
 import { renderToString } from 'vue/server-renderer';
@@ -62,13 +62,11 @@ describe('community deployment disabled', () => {
     vi.unstubAllGlobals();
   });
   it('does not mount the actual comment view with either hide preference', async () => {
-    const { default: View } = await import(
-      '../src/components/CommunityComments.vue'
-    );
+    const { default: View } =
+      await import('../src/components/CommunityComments.vue');
     for (const hideComment of [false, true]) {
       const app = createApp({
-        render: () =>
-          h(View, { site: 'web/syosetu/n1', locked: false, hideComment }),
+        render: () => h(View, { site: 'web/syosetu/n1', hideComment }),
       });
       expect(await renderToString(app)).toBe('<!---->');
     }
