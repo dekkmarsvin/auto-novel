@@ -314,6 +314,19 @@ retirements recorded in the 2026-10-20 sync manifest.
   merge and update only changed NAS application services with rollback images,
   private runtime/data snapshots and retained-container/mount verification.
 
+### 16. December selective sync (2026-12-01)
+
+- The sync through `54bad223` uses unmodified Auto-Novel Web Kit `6931266c`
+  in Web and Admin. Track companion Auth independently. See
+  [the sync manifest](docs/sync/2026-12-01-upstream-54bad223.md) for revisions.
+- ThemeGlossary now opens from translation options in a drawer. Verify Web and
+  Wenku binding, saved counts, pending input, drawer close and route guards.
+- Keep the worker editor mounted across row renames, and scope asynchronous
+  save results to the editor that initiated them. Keep the workspace lock and
+  confirmed persistence tests.
+- Use the Vite+ workspace scripts. Local/native modes keep loopback boundaries.
+  Retain offline daemon coverage in both root test commands and CI.
+
 ## Upstream Merge Checklist
 
 Use this checklist whenever syncing from upstream:

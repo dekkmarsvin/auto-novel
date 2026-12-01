@@ -14,6 +14,7 @@ import {
   useWorkspaceStore,
 } from '@/stores';
 import { useShouldTopJob } from '@/util';
+import NovelGlossaryButton from './NovelGlossaryButton.vue';
 
 const props = defineProps<{
   providerId: string;
@@ -69,7 +70,9 @@ const importToWorkspace = () =>
 
 const files = computed(() => {
   const title =
-    setting.value.downloadFilenameType === 'jp' ? titleJp : titleZh ?? titleJp;
+    setting.value.downloadFilenameType === 'jp'
+      ? titleJp
+      : (titleZh ?? titleJp);
 
   const { mode, translationsMode, translations, type } =
     setting.value.downloadFormat;
@@ -163,7 +166,6 @@ const submitJob = (id: 'gpt' | 'sakura') => {
         下载机翻
       </UButton>
       <DownloadOptionsButton
-        class="rounded-md"
         :show-file-type="true"
         :show-filename-type="true"
       />
@@ -186,37 +188,38 @@ const submitJob = (id: 'gpt' | 'sakura') => {
     @update:theme-glossary-id="(val) => emit('update:themeGlossaryId', val)"
   />
 
-  <div
-    class="mt-4 flex flex-wrap gap-x-3 gap-y-2"
-    v-if="whoami.isSignedIn && setting.enabledTranslator.length > 0"
-  >
-    <ActionButton class="rounded-md" :action="importToWorkspace">
-      导入工作区
-    </ActionButton>
+  <div class="mt-4 flex flex-wrap gap-x-3 gap-y-2">
+    <NovelGlossaryButton
+      :gnid="GenericNovelId.web(providerId, novelId)"
+      :glossary="glossary"
+      :theme-glossary-id="themeGlossaryId"
+      @update:theme-glossary-id="(id) => emit('update:themeGlossaryId', id)"
+    />
 
-    <UFieldGroup>
-      <ActionButton
-        class="rounded-md"
-        v-if="setting.enabledTranslator.includes('youdao')"
-        :action="() => startTranslateTask('youdao')"
-      >
-        更新有道
-      </ActionButton>
-      <ActionButton
-        class="rounded-md"
-        v-if="setting.enabledTranslator.includes('gpt')"
-        :action="() => submitJob('gpt')"
-      >
-        排队GPT
-      </ActionButton>
-      <ActionButton
-        class="rounded-md"
-        v-if="setting.enabledTranslator.includes('sakura')"
-        :action="() => submitJob('sakura')"
-      >
-        排队Sakura
-      </ActionButton>
-    </UFieldGroup>
+    <template v-if="whoami.isSignedIn && setting.enabledTranslator.length > 0">
+      <ActionButton :action="importToWorkspace">导入工作区</ActionButton>
+
+      <UFieldGroup>
+        <ActionButton
+          v-if="setting.enabledTranslator.includes('youdao')"
+          :action="() => startTranslateTask('youdao')"
+        >
+          更新有道
+        </ActionButton>
+        <ActionButton
+          v-if="setting.enabledTranslator.includes('gpt')"
+          :action="() => submitJob('gpt')"
+        >
+          排队GPT
+        </ActionButton>
+        <ActionButton
+          v-if="setting.enabledTranslator.includes('sakura')"
+          :action="() => submitJob('sakura')"
+        >
+          排队Sakura
+        </ActionButton>
+      </UFieldGroup>
+    </template>
   </div>
 
   <TranslateTask

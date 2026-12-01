@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { storageBootstrapPlugin } from '../storageBootstrap';
 
 async function bootstrap(values: Record<string, string> = {}) {

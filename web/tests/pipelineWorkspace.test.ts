@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as VueModule from 'vue';
+import type * as TranslatorModule from '@auto-novel/translator';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { effectScope, nextTick, ref, type EffectScope } from 'vue';
 import type { TranslateRequest } from '@auto-novel/translator';
 import type {
@@ -14,7 +16,7 @@ const boundary = vi.hoisted(() => ({
   createTranslator: vi.fn(),
 }));
 vi.mock('vue', async (original) => {
-  const vue = await original<typeof import('vue')>();
+  const vue = await original<typeof VueModule>();
   return { ...vue, onUnmounted: vue.onScopeDispose };
 });
 vi.mock('@/stores', () => ({
@@ -35,7 +37,7 @@ vi.mock('@/domain/translator/segment-cache', () => ({
 // Keep the real queue, cancellation and settlement implementation. Only model
 // creation crosses a boundary; no model request or browser database is used.
 vi.mock('@auto-novel/translator', async (original) => ({
-  ...(await original<typeof import('@auto-novel/translator')>()),
+  ...(await original<typeof TranslatorModule>()),
   createTranslator: boundary.createTranslator,
 }));
 
@@ -49,7 +51,7 @@ function task(id: string, chapterCount = 1) {
   const saves = vi.fn();
   const value = {
     type: 'local' as const,
-    initialized: false,
+    initialized: false as boolean,
     chapters: Array.from({ length: chapterCount }, (_, order) => ({
       kind: 'chapter' as const,
       chapterId: String(order),

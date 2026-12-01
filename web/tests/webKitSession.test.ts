@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 // Exercise the immutable SDK's real session without mounting its UI.
 import { createAuthSession } from '../node_modules/@novelia/web-kit/src/auth/session';
 import { migrateLegacyStorage } from '../src/storageMigration.js';

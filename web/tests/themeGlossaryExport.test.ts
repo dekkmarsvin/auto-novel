@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import {
   Toast,
   toastManager,
@@ -53,7 +54,8 @@ async function mount() {
   };
   const app = renderer.createApp({
     setup() {
-      controls = Manager.setup!(
+      controls = setupBindings(
+        Manager,
         {},
         { emit() {}, expose() {} },
       ) as unknown as typeof controls;

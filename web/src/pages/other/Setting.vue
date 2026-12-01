@@ -57,19 +57,20 @@ const saveNailainPassword = nailainDraft.save;
     <div
       class="divide-y divide-default leading-[1.6] text-default text-sm rounded-[3px] border border-default"
     >
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>主题</b>
-          <c-radio-group
-            :value="theme.preference.value"
-            @update:value="theme.setPreference($event)"
-            :options="Setting.themeOptions"
-            size="small"
+          <URadioGroup
+            orientation="horizontal"
+            :ui="{ fieldset: 'flex-wrap gap-x-4 gap-y-2' }"
+            :model-value="theme.preference.value"
+            @update:model-value="theme.setPreference($event)"
+            :items="Setting.themeOptions"
           />
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>快捷键说明</b>
           <ul class="content-list">
@@ -87,7 +88,7 @@ const saveNailainPassword = nailainDraft.save;
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>网络小说目录</b>
           <UCheckbox
@@ -130,6 +131,11 @@ const saveNailainPassword = nailainDraft.save;
             v-model="setting.hideCommmentWenkuNovel"
             label="隐藏文库小说评论"
           />
+        </div>
+      </div>
+
+      <div class="relative min-w-0 py-4 px-5">
+        <div class="flex flex-col gap-y-2">
           <b>收藏夹</b>
           <UCheckbox
             v-model="setting.showTagInWebFavored"
@@ -142,7 +148,7 @@ const saveNailainPassword = nailainDraft.save;
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>工作区</b>
           <UCheckbox
@@ -152,49 +158,53 @@ const saveNailainPassword = nailainDraft.save;
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>列表分页方式</b>
-          <c-radio-group
-            v-model:value="setting.paginationMode"
-            :options="Setting.paginationModeOptions"
-            size="small"
+          <URadioGroup
+            orientation="horizontal"
+            :ui="{ fieldset: 'flex-wrap gap-x-4 gap-y-2' }"
+            v-model="setting.paginationMode"
+            :items="Setting.paginationModeOptions"
           />
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>显示的翻译按钮</b>
           <translator-check
             v-model:value="setting.enabledTranslator"
-            size="sm"
+            variant="list"
+            :ui="{ fieldset: 'flex-wrap gap-x-4 gap-y-2' }"
             class="self-start"
           />
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>工作区语音提醒</b>
-          <div class="flex">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
             <UCheckbox v-model="setting.workspaceSound" label="任务全部完成" />
 
-            [
-            <ActionButton
-              color="primary"
-              variant="link"
-              class="p-0 leading-none"
-              :action="() => playSound(SoundAllTaskCompleted)"
-            >
-              点击播放
-            </ActionButton>
-            ]
+            <span class="inline-flex items-center gap-1">
+              [
+              <ActionButton
+                color="primary"
+                variant="link"
+                class="p-0 leading-none"
+                :action="() => playSound(SoundAllTaskCompleted)"
+              >
+                点击播放
+              </ActionButton>
+              ]
+            </span>
           </div>
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col items-start gap-y-2">
           <b>清空搜索历史</b>
           <div class="flex flex-wrap gap-x-3 gap-y-2">
@@ -202,7 +212,7 @@ const saveNailainPassword = nailainDraft.save;
               color="neutral"
               variant="outline"
               size="sm"
-              class="rounded-full text-sm/4"
+              class="text-sm/4"
               @click="clearWebSearchHistory"
             >
               清空网络搜索历史
@@ -211,7 +221,7 @@ const saveNailainPassword = nailainDraft.save;
               color="neutral"
               variant="outline"
               size="sm"
-              class="rounded-full text-sm/4"
+              class="text-sm/4"
               @click="clearWenkuSearchHistory"
             >
               清空文库搜索历史
@@ -220,14 +230,15 @@ const saveNailainPassword = nailainDraft.save;
         </div>
       </div>
 
-      <div class="relative min-w-0 py-3 px-5">
+      <div class="relative min-w-0 py-4 px-5">
         <div class="flex flex-col gap-y-2">
           <b>语言</b>
           简繁转换目前只覆盖web章节内容。
-          <c-radio-group
-            v-model:value="setting.locale"
-            :options="Setting.localeOptions"
-            size="small"
+          <URadioGroup
+            orientation="horizontal"
+            :ui="{ fieldset: 'flex-wrap gap-x-4 gap-y-2' }"
+            v-model="setting.locale"
+            :items="Setting.localeOptions"
           />
           <UCheckbox
             v-model="setting.searchLocaleAware"

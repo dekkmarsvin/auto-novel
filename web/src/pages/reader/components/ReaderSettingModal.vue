@@ -1,6 +1,4 @@
 <script lang="ts" setup>
-import { useId } from 'vue';
-
 import { useIsWideScreen } from '@/pages/util';
 import { ReaderSetting, useReaderSettingStore } from '@/stores';
 import { checkIsMobile } from '@/util';
@@ -12,12 +10,18 @@ const tabs = [
 ];
 
 const open = defineModel<boolean>('open', { default: false });
-const popupTargetId = useId();
 const isMobile = checkIsMobile();
 const isWideScreen = useIsWideScreen(600);
 
 const readerSettingStore = useReaderSettingStore();
 const { readerSetting } = storeToRefs(readerSettingStore);
+
+const selectTheme = (bodyColor: string) => {
+  const theme = ReaderSetting.themeOptions.find(
+    (theme) => theme.bodyColor === bodyColor,
+  );
+  if (theme) readerSetting.value.theme = { mode: 'custom', ...theme };
+};
 
 const setIndentSize = (diff: number) => {
   readerSetting.value.indentSize = Math.min(
@@ -33,16 +37,14 @@ const setIndentSize = (diff: number) => {
     title="阅读设置"
     class="w-150"
     :ui="{
-      content: 'max-w-[calc(100vw-2rem)] overflow-visible',
-      body: 'flex min-h-0 flex-1 flex-col p-0 sm:p-0 overflow-visible',
+      content: 'max-w-[calc(100vw-2rem)]',
+      body: 'flex min-h-0 flex-col p-0 sm:p-0',
       title: 'sr-only',
-      header: 'absolute top-0 right-0 z-10 min-h-0 p-0 sm:p-0 border-0',
+      header: 'absolute top-0 right-0 z-10 p-0 sm:p-0 border-0',
     }"
   >
     <template #body>
       <div class="flex min-h-0 flex-1 flex-col">
-        <!-- 表单内置浮层放在弹窗内、滚动区外，避免跨库模态隔离和滚动裁剪。 -->
-        <div :id="popupTargetId" class="shrink-0" />
         <div class="max-h-[80dvh] min-h-0 flex-1 overflow-y-auto">
           <UTabs
             :items="tabs"
@@ -53,24 +55,38 @@ const setIndentSize = (diff: number) => {
             :ui="{
               root: 'gap-0',
               list: 'mx-5 w-auto self-stretch pr-10',
-              trigger: 'flex-none',
-              content: 'p-0',
             }"
           >
             <template #content>
               <div class="box-border flex w-full flex-col gap-y-3 p-5">
-                <c-action-wrapper title="语言">
-                  <c-radio-group
-                    v-model:value="readerSetting.mode"
-                    :options="ReaderSetting.modeOptions"
+                <c-action-wrapper
+                  title="语言"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    v-model="readerSetting.mode"
+                    :items="ReaderSetting.modeOptions"
                   />
                 </c-action-wrapper>
 
-                <c-action-wrapper title="翻译">
-                  <div class="flex flex-wrap gap-x-4 gap-y-3">
-                    <c-radio-group
-                      v-model:value="readerSetting.translationsMode"
-                      :options="ReaderSetting.translationModeOptions"
+                <c-action-wrapper
+                  title="翻译"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <div class="flex flex-wrap items-start gap-x-4 gap-y-3">
+                    <URadioGroup
+                      orientation="horizontal"
+                      variant="table"
+                      indicator="hidden"
+                      :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                      v-model="readerSetting.translationsMode"
+                      :items="ReaderSetting.translationModeOptions"
                     />
                     <translator-check
                       v-model:value="readerSetting.translations"
@@ -80,29 +96,51 @@ const setIndentSize = (diff: number) => {
                   </div>
                 </c-action-wrapper>
 
-                <c-action-wrapper v-if="isMobile" title="点按区域">
-                  <c-radio-group
-                    v-model:value="readerSetting.clickArea"
-                    :options="ReaderSetting.clickAreaOptions"
+                <c-action-wrapper
+                  v-if="isMobile"
+                  title="点按区域"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    v-model="readerSetting.clickArea"
+                    :items="ReaderSetting.clickAreaOptions"
                   />
                 </c-action-wrapper>
 
-                <c-action-wrapper title="朗读语言">
-                  <c-radio-group
-                    :value="readerSetting.speakLanguages[0]"
-                    @update-value="
-                      (it: any) => (readerSetting.speakLanguages = [it])
+                <c-action-wrapper
+                  title="朗读语言"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    :model-value="readerSetting.speakLanguages[0]"
+                    @update:model-value="
+                      readerSetting.speakLanguages = [$event]
                     "
-                    :options="ReaderSetting.speakLanguagesOptions"
+                    :items="ReaderSetting.speakLanguagesOptions"
                   />
                 </c-action-wrapper>
-                <c-action-wrapper title="翻页模式">
-                  <c-radio-group
-                    :value="readerSetting.pageTurnMode"
-                    @update-value="
-                      (it: any) => (readerSetting.pageTurnMode = it)
-                    "
-                    :options="ReaderSetting.pageTurnModeOptions"
+                <c-action-wrapper
+                  title="翻页模式"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    v-model="readerSetting.pageTurnMode"
+                    :items="ReaderSetting.pageTurnModeOptions"
                   />
                 </c-action-wrapper>
                 <c-action-wrapper
@@ -191,10 +229,18 @@ const setIndentSize = (diff: number) => {
 
             <template #appearance>
               <div class="flex w-full flex-col gap-y-3 p-5">
-                <c-action-wrapper title="字重">
-                  <c-radio-group
-                    v-model:value="readerSetting.fontWeight"
-                    :options="ReaderSetting.fontWeightOptions"
+                <c-action-wrapper
+                  title="字重"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    v-model="readerSetting.fontWeight"
+                    :items="ReaderSetting.fontWeightOptions"
                   />
                 </c-action-wrapper>
 
@@ -251,62 +297,69 @@ const setIndentSize = (diff: number) => {
                   </span>
                 </c-action-wrapper>
 
-                <c-action-wrapper title="下划线">
-                  <c-radio-group
-                    v-model:value="readerSetting.textUnderline"
-                    :options="ReaderSetting.textUnderlineOptions"
+                <c-action-wrapper
+                  title="下划线"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
+                  <URadioGroup
+                    orientation="horizontal"
+                    variant="table"
+                    indicator="hidden"
+                    :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                    v-model="readerSetting.textUnderline"
+                    :items="ReaderSetting.textUnderlineOptions"
                   />
                 </c-action-wrapper>
 
-                <c-action-wrapper title="主题">
+                <c-action-wrapper
+                  title="主题"
+                  align="start"
+                  title-class="leading-[30px]"
+                >
                   <div class="flex flex-col gap-y-3">
-                    <c-radio-group
-                      v-model:value="readerSetting.theme.mode"
-                      :options="ReaderSetting.themeModeOptions"
+                    <URadioGroup
+                      orientation="horizontal"
+                      variant="table"
+                      indicator="hidden"
+                      :ui="{ fieldset: 'flex-wrap', item: 'px-2 py-1' }"
+                      v-model="readerSetting.theme.mode"
+                      :items="ReaderSetting.themeModeOptions"
                     />
                     <template v-if="readerSetting.theme.mode === 'custom'">
-                      <div class="flex flex-wrap gap-x-3 gap-y-2">
-                        <n-radio
-                          v-for="theme of ReaderSetting.themeOptions"
-                          :key="theme.bodyColor"
-                          :checked="
-                            theme.bodyColor == readerSetting.theme.bodyColor
-                          "
-                          @update:checked="
-                            readerSetting.theme = { mode: 'custom', ...theme }
-                          "
-                        >
-                          <n-tag
-                            :color="{
-                              color: theme.bodyColor,
-                              textColor: theme.fontColor,
-                            }"
+                      <URadioGroup
+                        :model-value="readerSetting.theme.bodyColor"
+                        :items="ReaderSetting.themeOptions"
+                        value-key="bodyColor"
+                        label-key="bodyColor"
+                        orientation="horizontal"
+                        :ui="{ fieldset: 'gap-x-3 gap-y-2' }"
+                        aria-label="预设阅读配色"
+                        @update:model-value="selectTheme"
+                      >
+                        <template #label="{ item }">
+                          <span
+                            class="inline-block rounded px-1.5 py-0.5 text-center font-normal"
                             :class="isWideScreen ? 'w-[5.5em]' : 'w-[2em]'"
+                            :style="{
+                              backgroundColor: item.bodyColor,
+                              color: item.fontColor,
+                            }"
                           >
-                            {{ isWideScreen ? theme.bodyColor : '#' }}
-                          </n-tag>
-                        </n-radio>
-                      </div>
+                            {{ isWideScreen ? item.bodyColor : '#' }}
+                          </span>
+                        </template>
+                      </URadioGroup>
                       <USeparator class="m-0" />
                       <div class="flex flex-wrap gap-x-3 gap-y-2">
-                        <n-color-picker
-                          :to="`#${popupTargetId}`"
-                          :modes="['hex']"
-                          :show-alpha="false"
-                          v-model:value="readerSetting.theme.bodyColor"
-                          class="w-[8.2em]!"
-                        >
-                          <template #label="color">背景：{{ color }}</template>
-                        </n-color-picker>
-                        <n-color-picker
-                          :to="`#${popupTargetId}`"
-                          :modes="['hex']"
-                          :show-alpha="false"
-                          v-model:value="readerSetting.theme.fontColor"
-                          class="w-[8.2em]!"
-                        >
-                          <template #label="color">文字：{{ color }}</template>
-                        </n-color-picker>
+                        <ReaderColorPicker
+                          label="背景"
+                          v-model="readerSetting.theme.bodyColor"
+                        />
+                        <ReaderColorPicker
+                          label="文字"
+                          v-model="readerSetting.theme.fontColor"
+                        />
                       </div>
                     </template>
                   </div>

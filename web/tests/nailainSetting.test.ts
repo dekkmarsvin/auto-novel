@@ -1,6 +1,7 @@
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import * as Vue from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 // Finish cold SFC compilation before a case installs its pending API response.
 import Setting from '../src/pages/other/Setting.vue';
 
@@ -47,24 +48,22 @@ vi.mock('naive-ui', () => {
       () =>
         Vue.h('div', slots.default?.()),
   });
-  return {
-    ...Object.fromEntries(
-      [
-        'NH1',
-        'NList',
-        'NListItem',
-        'NFlex',
-        'NUl',
-        'NLi',
-        'NTooltip',
-        'NButton',
-        'NIcon',
-        'NCheckbox',
-        'NInputGroup',
-        'NInput',
-      ].map((name) => [name, pass]),
-    ),
-  };
+  return Object.fromEntries(
+    [
+      'NH1',
+      'NList',
+      'NListItem',
+      'NFlex',
+      'NUl',
+      'NLi',
+      'NTooltip',
+      'NButton',
+      'NIcon',
+      'NCheckbox',
+      'NInputGroup',
+      'NInput',
+    ].map((name) => [name, pass]),
+  );
 });
 vi.mock('../src/components/CButton.vue', () => ({
   default: { render: () => null },
@@ -170,7 +169,7 @@ describe('NAILAIN Setting.vue input and save integration', () => {
     const app = renderer.createApp({
       ...Setting,
       setup(props: unknown, context: unknown) {
-        return { ...Setting.setup(props, context) };
+        return { ...setupBindings(Setting, props, context) };
       },
       render: Vue.compile(template),
     });

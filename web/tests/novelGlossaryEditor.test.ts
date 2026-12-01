@@ -1,9 +1,10 @@
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import { PiniaColada } from '@pinia/colada';
 import { createPinia, disposePinia } from 'pinia';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { GenericNovelId } from '../src/model/Common';
 import Editor from '../src/components/NovelGlossaryEditor.vue';
 import { NO_THEME_GLOSSARY_ID } from '../src/components/themeGlossarySelection';
@@ -189,7 +190,7 @@ async function mountEditor(
   const ClientEditor = {
     ...Editor,
     setup(props: unknown, context: unknown) {
-      controls = Editor.setup(props, context) as typeof controls;
+      controls = setupBindings(Editor, props, context) as typeof controls;
       return { ...controls };
     },
     render: Vue.compile(template),
@@ -202,7 +203,12 @@ async function mountEditor(
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component: { render: () => Vue.h(ClientEditor, props) } },
+      {
+        path: '/',
+        component: {
+          render: () => Vue.h(ClientEditor as Vue.Component, props),
+        },
+      },
     ],
   });
   await router.push('/');

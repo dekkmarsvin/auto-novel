@@ -2,7 +2,7 @@ import { PiniaColada } from '@pinia/colada';
 import type { WhoamiUser as AuthUser } from '@novelia/web-kit';
 import { createPinia, disposePinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const session = vi.hoisted(() => ({
   listeners: new Set<(user?: AuthUser) => void>(),

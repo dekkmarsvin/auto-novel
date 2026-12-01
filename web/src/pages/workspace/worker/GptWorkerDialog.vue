@@ -100,7 +100,7 @@ const initFormValue = (
       profileId,
       profileValues: {
         ...defaultValues,
-        ...(profile?.values ?? {}),
+        ...profile?.values,
       },
     };
   }
@@ -200,9 +200,12 @@ const keyIds = new Map<string, number>();
 const workerNames = reactive<Record<string, string>>({});
 const workerConcurrencies = reactive<Record<string, number>>({});
 
+let dialogVersion = 0;
+onScopeDispose(() => dialogVersion++);
 watch(
   () => props.show,
   (show) => {
+    dialogVersion++;
     if (!show) return;
     formValue.value = initFormValue(props.worker);
     editBaseline.value = captureGptWorkerBaseline(props.worker);
@@ -326,9 +329,11 @@ const saving = ref(false);
 const save = async (continueAdding = false) => {
   if (saving.value) return;
   saving.value = true;
+  const version = dialogVersion;
   try {
     await workspace.initialized;
-    if (!(await doValidate())) return;
+    if (version !== dialogVersion) return;
+    if (!(await doValidate()) || version !== dialogVersion) return;
     if (props.worker === undefined) {
       const idError = validateIds();
       if (idError) {
@@ -339,7 +344,7 @@ const save = async (continueAdding = false) => {
       if (!profile) return;
       const count = generatedWorkers.value.length;
       addWorkers(profile);
-      if (!(await workspace.persisted())) return;
+      if (!(await workspace.persisted()) || version !== dialogVersion) return;
       Toast.success(`已添加 ${count} 个翻译器`);
     } else {
       const profile = profileForSave();
@@ -371,7 +376,9 @@ const save = async (continueAdding = false) => {
       // No await between the comparison and replacement. The existing storage
       // Web Lock/CAS still rejects a remote write racing this local mutation.
       workspaceRef.value.workers[index] = worker;
-      if (!(await workspace.persisted())) {
+      const persisted = await workspace.persisted();
+      if (version !== dialogVersion) return;
+      if (!persisted) {
         // Quota/lock failure can leave our own unsaved object in the ref. Permit
         // its retry, but never adopt a replacement delivered by another tab.
         const current = workspaceRef.value.workers.find(

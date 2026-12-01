@@ -1,4 +1,4 @@
-import { ProviderIdSchema } from './providers';
+import { ProviderIdSchema } from '@/services/providers';
 import * as z from 'zod';
 import Express, { Router } from 'express';
 import manifest from '@/package.json';

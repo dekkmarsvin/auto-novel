@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { markdown } from '../src/components/markdown/markdown';
 
 // Exercise the selected SDK parser without collecting its unrelated UI tree.

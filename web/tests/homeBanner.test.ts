@@ -1,5 +1,5 @@
 import * as Vue from 'vue';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/api', () => ({ BannerApi: { list } }));

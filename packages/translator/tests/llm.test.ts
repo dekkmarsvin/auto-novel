@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { OpenAiTranslator } from '../src/translator/llm';
 import {
@@ -23,6 +23,36 @@ describe('OpenAiTranslator', () => {
         headers: { 'content-type': 'text/event-stream' },
       },
     );
+
+  it('keeps an OpenCode session across requests and accepts short Latin translations', async () => {
+    const sessions: (string | null)[] = [];
+    vi.stubGlobal('fetch', (_input: unknown, init: RequestInit) => {
+      sessions.push(new Headers(init.headers).get('x-opencode-session'));
+      return Promise.resolve(
+        mockStreamResponse([
+          { choices: [{ index: 0, delta: { content: '#1:NASA' } }] },
+          { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+        ]),
+      );
+    });
+    for (const endpoint of [
+      'https://opencode.ai/zen',
+      'https://api.example.test',
+    ]) {
+      const translator = new OpenAiTranslator({
+        endpoint,
+        key: 'test',
+        model: 'model',
+      });
+      for (let call = 0; call < 2; call++) {
+        await expect(
+          attemptTranslation(translator, { lines: ['宇宙局'] }),
+        ).resolves.toEqual(['NASA']);
+      }
+    }
+    expect(sessions[0]).toEqual(expect.any(String));
+    expect(sessions).toEqual([sessions[0], sessions[0], null, null]);
+  });
 
   // --- 场景 1：正常翻译与解析 ---
   it('应将统一抽象后的流式输出文本正确送入现有解析器并返回译文', async () => {

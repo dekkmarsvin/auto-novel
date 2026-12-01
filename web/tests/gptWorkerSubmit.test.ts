@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import * as Vue from 'vue';
 import UForm from '@nuxt/ui/components/Form.vue';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import Modal from '../src/pages/workspace/worker/GptWorkerDialog.vue';
 
 const boundary = vi.hoisted(() => ({
@@ -16,10 +17,6 @@ vi.mock('../src/stores', () => ({
 vi.mock('@novelia/web-kit', () => ({
   Toast: { success: boundary.success, warning: boundary.warning },
 }));
-vi.mock(
-  '@auto-novel/translator',
-  async () => import('../../packages/translator/src/translator/llm-profiles'),
-);
 let app: Vue.App | undefined;
 afterEach(() => {
   app?.unmount();
@@ -69,7 +66,7 @@ it('routes a real native form submit through initialization and confirmed persis
   const ClientModal = {
     ...Modal,
     setup(props: unknown, context: unknown) {
-      controls = Modal.setup(props, context) as typeof controls;
+      controls = setupBindings(Modal, props, context) as typeof controls;
       return { ...controls };
     },
     // Runtime template compilation erases only TS DOM casts; handlers stay real.
@@ -78,7 +75,11 @@ it('routes a real native form submit through initialization and confirmed persis
   const emit = vi.fn();
   app = Vue.createApp({
     render: () =>
-      Vue.h(ClientModal, { show: true, worker, 'onUpdate:show': emit }),
+      Vue.h(ClientModal as Vue.Component, {
+        show: true,
+        worker,
+        'onUpdate:show': emit,
+      }),
   });
   app.component(
     'UModal',

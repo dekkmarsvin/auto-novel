@@ -76,7 +76,6 @@ const updateWebNovel = async (
   current ??= await WebNovelApi.getNovel(providerId, novelId);
   const currentBody = toCurrentMutationBody(current);
 
-  const { whoami } = useWhoamiStore();
   const newChapterIds = body.toc.flatMap((item) =>
     item.chapterId == null ? [] : [item.chapterId],
   );
@@ -85,9 +84,15 @@ const updateWebNovel = async (
     throw new Error('未获取到目录，请手动打开源站确保你有办法访问');
   }
 
-  if (!whoami.isAdmin) {
-    if (body.toc.length < current.toc.length) {
-      throw new Error('目录变短，放弃更新，请手动打开源站确保你有办法访问');
+  if (!safeUpdateToc && !useWhoamiStore().whoami.isAdmin) {
+    const incomingIds = new Set(newChapterIds);
+    if (
+      body.toc.length < current.toc.length ||
+      current.toc.some(
+        (item) => item.chapterId != null && !incomingIds.has(item.chapterId),
+      )
+    ) {
+      throw new Error('目录缺少已有章节，放弃源站同步，请手动检查源站目录');
     }
   }
 
@@ -98,7 +103,9 @@ const updateWebNovel = async (
   if (safeUpdateToc) {
     const tocUpdateKind = classifyTocUpdate(currentBody.toc, body.toc);
     if (tocUpdateKind === 'existing-updated') {
-      throw new Error('已有目录发生变化，非源站同步模式仅允许新增章节');
+      throw new Error(
+        '已有目录发生变化，非源站同步模式仅允许新增章节或最多删除3个章节',
+      );
     }
     if (tocUpdateKind === 'unchanged') {
       throw new Error('没有新增章节，放弃更新');
@@ -122,9 +129,12 @@ const updateWebNovelChapter = async (
     novelId,
     chapterId,
   );
-  const body = toChapterMutationBody(chapter);
   checkUpdateAllowed(options);
+  if (!chapter.paragraphs.some((paragraph) => paragraph.trim().length > 0)) {
+    throw new Error('爬取到的章节正文为空，已停止更新本章');
+  }
 
+  const body = toChapterMutationBody(chapter);
   if (!force) {
     await WebNovelRepo.createChapter(providerId, novelId, chapterId, body);
     return 'updated' as const;

@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { Toast } from '@novelia/web-kit';
 import type { GptPipelineWorker } from '../src/model/Translator';
 // Compile before a case installs its mutable worker store, so a cold import
@@ -23,10 +24,6 @@ vi.mock('@novelia/web-kit', () => ({
 }));
 vi.mock('naive-ui', () => ({}));
 // Exercise the current registry without requiring a prebuilt translator dist.
-vi.mock(
-  '@auto-novel/translator',
-  async () => import('../../packages/translator/src/translator/llm-profiles'),
-);
 
 const renderer = Vue.createRenderer<object, object>({
   createElement: () => ({}),
@@ -109,7 +106,7 @@ async function modal(
   });
   const app = renderer.createApp({
     setup() {
-      controls = Modal.setup!(props, { expose() {}, emit }) as Controls;
+      controls = setupBindings<Controls>(Modal, props, { expose() {}, emit });
       return () => Vue.h(form, { ref: 'form' });
     },
   });
@@ -258,7 +255,8 @@ describe('GPT worker profile compatibility', () => {
 
   it('preserves saved Gemini values and endpoint when reopening the form for another worker', async () => {
     const worker = storedWorker({
-      profile: { id: 'gemini', values: { reasoning_effort: 'minimal' } },
+      // Older saved workers can contain values outside the current picker.
+      profile: JSON.parse('{"id":"gemini","values":{"reasoning_effort":"minimal"}}'),
     });
     const { controls, props, records } = await modal(worker);
     const field = controls.currentProfile.value.fields[0];
@@ -279,7 +277,8 @@ describe('GPT worker profile compatibility', () => {
       id: 'other-worker',
       endpoint: 'https://second-provider.test/v1',
       key: 'synthetic-second-provider-key',
-      profile: { id: 'gemini', values: { reasoning_effort: 'none' } },
+      // Older saved workers can contain values outside the current picker.
+      profile: JSON.parse('{"id":"gemini","values":{"reasoning_effort":"none"}}'),
     });
     records.value.workers.push(other);
     props.show = false;

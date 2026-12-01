@@ -1,7 +1,8 @@
+import { setupBindings } from './sfcSetup';
 import { readFileSync } from 'node:fs';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 
 vi.mock('../src/webKit', () => ({ isLocalAuth: false }));
 vi.mock('../src/components/LocalLayout.vue', () => ({ default: {} }));
@@ -96,7 +97,7 @@ it('keeps the new bookshelf route root alive across a novel visit', async () => 
   const ClientLayout = {
     ...Layout,
     setup(props: unknown, context: unknown) {
-      return { ...Layout.setup!(props, context) };
+      return { ...setupBindings(Layout, props, context) };
     },
     render: Vue.compile(template),
   };

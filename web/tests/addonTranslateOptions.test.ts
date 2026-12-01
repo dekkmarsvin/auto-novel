@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { GenericNovelId } from '../src/model/Common';
 
 vi.mock('../src/stores', () => ({
@@ -46,7 +47,8 @@ async function options(installed: boolean) {
     setup() {
       // Execute the real SFC lifecycle and addon detection; UI rendering is
       // irrelevant to the emitted translation task options.
-      controls = Options.setup!(
+      controls = setupBindings(
+        Options,
         { gnid: GenericNovelId.web('pixiv', '1') },
         { expose: (value: typeof exposed) => (exposed = value), emit() {} },
       ) as typeof controls;

@@ -13,6 +13,8 @@ concurrency:
 jobs:
   workspace-build:
     runs-on: ubuntu-latest
+    env:
+      VP_GIT_HOOKS: '0'
 
     permissions:
       contents: read
@@ -29,6 +31,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Lint workspace
+        run: pnpm lint
 
       - name: Build workspace
         run: npm run build
@@ -52,7 +57,7 @@ jobs:
         run: pnpm --filter @auto-novel/translator test
 
       - name: Verify crawler transport regressions
-        run: pnpm --filter @auto-novel/crawler test tests/web/nailain.offline.test.ts tests/web/pixiv.offline.test.ts tests/amazon/util.test.ts
+        run: pnpm --filter @auto-novel/crawler test tests/unit tests/web/nailain.offline.test.ts tests/web/pixiv.offline.test.ts tests/amazon/util.test.ts
 
   admin-sync-authorization:
     runs-on: ubuntu-latest

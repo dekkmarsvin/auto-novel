@@ -2,7 +2,6 @@
 import CEmpty from '@/components/CEmpty.vue';
 import { XConfirmDialog, getApiErrorMessage, Toast } from '@novelia/web-kit';
 import {
-  DeleteOutlineOutlined,
   MoreVertOutlined,
   PlayArrowOutlined,
   PlusOutlined,
@@ -10,7 +9,11 @@ import {
 } from '@vicons/material';
 import { VueDraggable } from 'vue-draggable-plus';
 import { useWorkspaceStore } from '@/stores';
-import type { WorkspaceTranslatorId } from '@/model/Translator';
+import type {
+  GptPipelineWorker,
+  SakuraWorker,
+  WorkspaceTranslatorId,
+} from '@/model/Translator';
 import WorkspaceActionButton from '../WorkspaceActionButton.vue';
 import GptWorkerDialog from './GptWorkerDialog.vue';
 import SakuraWorkerDialog from './SakuraWorkerDialog.vue';
@@ -34,6 +37,11 @@ const emit = defineEmits<{
 }>();
 
 const showWorkerDialog = ref(false);
+const editedWorker = shallowRef<GptPipelineWorker | SakuraWorker>();
+function openWorkerDialog(worker?: GptPipelineWorker | SakuraWorker) {
+  editedWorker.value = worker;
+  showWorkerDialog.value = true;
+}
 const isSakura = computed(() => props.translatorId === 'sakura');
 const workerStore = useWorkspaceStore(
   isSakura.value ? 'sakura' : 'gpt-pipeline',
@@ -95,7 +103,7 @@ const hasStoppedWorkers = computed(() =>
       <WorkspaceActionButton
         label="添加"
         :icon="PlusOutlined"
-        @action="showWorkerDialog = true"
+        @action="openWorkerDialog()"
       />
       <UDropdownMenu
         v-if="workers.length"
@@ -145,6 +153,7 @@ const hasStoppedWorkers = computed(() =>
         :error-count="workerErrors.get(w.id) ?? 0"
         @start="emit('start', $event)"
         @stop="emit('stop', $event)"
+        @edit="openWorkerDialog(w)"
         @delete="workerStore.deleteWorker"
       />
     </li>
@@ -159,6 +168,14 @@ const hasStoppedWorkers = computed(() =>
     danger
     @confirm="clearCache"
   />
-  <SakuraWorkerDialog v-if="isSakura" v-model:show="showWorkerDialog" />
-  <GptWorkerDialog v-else v-model:show="showWorkerDialog" />
+  <SakuraWorkerDialog
+    v-if="isSakura"
+    :worker="editedWorker"
+    v-model:show="showWorkerDialog"
+  />
+  <GptWorkerDialog
+    v-else
+    :worker="editedWorker as GptPipelineWorker | undefined"
+    v-model:show="showWorkerDialog"
+  />
 </template>

@@ -1,5 +1,6 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import WorkerCard from '../src/pages/workspace/worker/WorkerCard.vue';
 
 const boundary = vi.hoisted(() => ({
@@ -66,7 +67,8 @@ function mount() {
   let controls!: { testWorker(): Promise<void> };
   const app = renderer.createApp({
     setup() {
-      controls = WorkerCard.setup!(
+      controls = setupBindings(
+        WorkerCard,
         {
           translatorId: 'gpt',
           worker: {

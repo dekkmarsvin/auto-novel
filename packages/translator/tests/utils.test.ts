@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { detectChinese, filterGlossaryForLines } from '../src/utils';
+import { describe, expect, it } from 'vite-plus/test';
+import { filterGlossaryForLines, getPreviousSource } from '../src/utils';
 import {
   isPassthroughLine,
   mergeTranslatedLines,
@@ -8,10 +8,18 @@ import {
   postprocessTranslationLines,
 } from '../src/pipeline/lines';
 import { createOpenAiPromptBuilder } from '../src/translator/llm-prompt';
-import {
-  cleanSakuraOutput,
-  createSakuraPromptBuilder,
-} from '../src/translator/sakura-prompt';
+import { createSakuraPromptBuilder } from '../src/translator/sakura-prompt';
+
+describe('getPreviousSource', () => {
+  it('截取前文时不拆开代理对，也不超过长度上限', () => {
+    const tail = 'あ'.repeat(499);
+    expect(getPreviousSource(['🎟' + tail], 1)).toBe(tail);
+    expect(getPreviousSource(['前🎟' + tail], 1, 501)).toBe('🎟' + tail);
+    expect(getPreviousSource(['前🎟'], 1, 1)).toBe('');
+    expect(getPreviousSource(['前文', '当前行'], 1, 0)).toBe('');
+    expect(getPreviousSource(['前文', '当前行'], 1)).toBe('前文');
+  });
+});
 
 describe('translation preprocessing and postprocessing', () => {
   it('识别直通行并恢复原文布局，重复处理不改变结果', () => {
@@ -23,6 +31,59 @@ describe('translation preprocessing and postprocessing', () => {
     expect(postprocessTranslationLines(original, result)).toEqual(result);
     expect(translated).toEqual(['  译文', '多余内容', '图片']);
   });
+
+  it.each([
+    ['　「こんにちは」', '你好', '　「你好」'],
+    ['『こんにちは』', '你好', '『你好』'],
+    ['“こんにちは”', '你好', '“你好”'],
+    ['‘こんにちは’', '你好', '‘你好’'],
+    ['"こんにちは"', '你好', '"你好"'],
+    ['「こんにちは」', '「你好', '「你好」'],
+    ['「こんにちは」', '你好」', '「你好」'],
+    ['「こんにちは」', '“你好”', '“你好”'],
+    ['「こんにちは」', '“你好', '“你好”'],
+    ['「こんにちは」', '你好”', '“你好”'],
+    ['「こんにちは', '你好', '你好'],
+    ['こんにちは」', '你好', '你好'],
+    ['「こんにちは', '“你好', '“你好'],
+    ['こんにちは」', '你好”', '你好”'],
+    ['「こんにちは」', '"你好', '"你好"'],
+    ['「こんにちは」', '你好"', '"你好"'],
+    ['「はい」と彼は言った', '他说：“是的。”', '他说：“是的。”'],
+    ['彼は言った。「はい」', '“是的。”他说。', '“是的。”他说。'],
+    ['「好きな言葉は『希望』」', '最喜欢的词是“希望”', '最喜欢的词是“希望”'],
+    [
+      '「はい」と彼は言った。「いいえ」',
+      '是的，他说。不。',
+      '是的，他说。不。',
+    ],
+    ['「こんにちは」「さようなら」', '你好，再见', '你好，再见'],
+    ['"はい"と彼は言った。"いいえ"', '是的，他说。不。', '是的，他说。不。'],
+    ['「『こんにちは」', '你好', '你好'],
+    ['「『こんにちは』」', '你好', '「你好」'],
+    ['「こんにちは」', '“他说‘你好’”', '“他说‘你好’”'],
+    ['「こんにちは」', '“他说‘你好’', '“他说‘你好’”'],
+    ['「こんにちは」', '他说‘你好’”', '“他说‘你好’”'],
+    ['「こんにちは」', '“他说‘你好”', '“他说‘你好”'],
+    ['「こんにちは」', '“他说‘你好”’', '“他说‘你好”’'],
+    ['「こんにちは」', '他说“你好', '他说“你好'],
+    ['「こんにちは」', '你好”他说', '你好”他说'],
+    ['「こんにちは」', '你好」「世界', '你好」「世界'],
+    ['\t「こんにちは」　', '  你好 \t', '\t「你好」 \t'],
+    ['（こんにちは）', '你好', '你好'],
+    ['こんにちは', '“你好”', '“你好”'],
+    ['彼は「こんにちは」と言った', '他说你好', '他说你好'],
+  ])(
+    '恢复缺失引号且重复处理不变：%s / %s',
+    (original, translated, expected) => {
+      const result = postprocessTranslationLines([original], [translated]);
+      expect(result).toEqual([expected]);
+      expect(postprocessTranslationLines([original], result)).toEqual(result);
+      expect(mergeTranslatedLines([original], [0], [translated])).toEqual(
+        result,
+      );
+    },
+  );
 
   it('拒绝错行、行内换行及无效元素', () => {
     expect(() => validateTranslationLines(['原文'], [])).toThrow('行数');
@@ -56,7 +117,7 @@ describe('translation preprocessing and postprocessing', () => {
 
   it('OpenAI 解析按编号取回每一行内容', () => {
     expect(
-      createOpenAiPromptBuilder().parseAnswer('#1:译文\n#2:另一译文', [
+      createOpenAiPromptBuilder().parseAnswer('#2:另一译文\n#1:译文', [
         '原文',
         '另一行',
       ]),
@@ -65,24 +126,10 @@ describe('translation preprocessing and postprocessing', () => {
 
   it('Sakura 清除结束标记并统一换行，批量解析保留行边界', () => {
     const answer = '译文一\r\n译文二\r译文三<|im_end|>';
-    expect(cleanSakuraOutput(answer)).toBe('译文一\n译文二\n译文三');
     expect(createSakuraPromptBuilder('1.0').parseAnswer(answer, [])).toEqual([
       '译文一',
       '译文二',
       '译文三',
     ]);
-  });
-});
-
-describe('detectChinese', () => {
-  it.each([
-    'https://example.invalid/path',
-    'http://example.invalid/path',
-    'ttps://example.invalid/path',
-    'ttp://example.invalid/path',
-  ])('ignores URL %s when checking the output language', (url) => {
-    const text = `这是一段足够长的中文翻译，检查译文语言识别。\n${url}`;
-
-    expect(detectChinese(text)).toBe(true);
   });
 });

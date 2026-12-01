@@ -11,6 +11,9 @@ GEMINI.md
 .codex/
 .cursor/
 
+# Git hooks
+.vite-hooks/_/
+
 # TS
 node_modules/
 .pnpm-store/
@@ -18,8 +21,10 @@ dist/
 *.tsbuildinfo
 vite.config.ts.timestamp*
 sonda-report.html
+.vitest/
 web/src/auto-imports.d.ts
 web/src/components.d.ts
+apps/admin/src/components.d.ts
 
 # Server
 server/.gradle/

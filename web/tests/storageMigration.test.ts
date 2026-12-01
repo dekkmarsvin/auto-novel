@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { migrateLegacyStorage } from '../src/storageMigration.js';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';

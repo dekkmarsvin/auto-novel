@@ -1,6 +1,7 @@
+import { setupBindings } from './sfcSetup';
 import * as Vue from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
 import WebNovelEdit from '../src/pages/novel/WebNovelEdit.vue';
 
 const boundary = vi.hoisted(() => ({ fetch: vi.fn(), novel: {} }));
@@ -84,7 +85,8 @@ it('keeps same-title chapters distinct and submits chapter IDs while retaining t
   };
   const app = renderer.createApp({
     setup() {
-      controls = WebNovelEdit.setup!(
+      controls = setupBindings(
+        WebNovelEdit,
         { providerId: 'syosetu', novelId: 'n1' },
         { expose() {}, emit() {} },
       ) as typeof controls;

@@ -1,12 +1,13 @@
 import { htmlBootstrapPlugin } from '@novelia/web-kit/vite';
 // Bundle this TypeScript preset instead of externalizing it for Node to load.
-import { webKitNuxtUiOptions } from './node_modules/@novelia/web-kit/src/ui/nuxt-ui.ts';
+import { webKitNuxtUiOptions } from './node_modules/@novelia/web-kit/src/ui/nuxt-ui';
 import ui from '@nuxt/ui/vite';
 import vue from '@vitejs/plugin-vue';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, URL } from 'node:url';
 import { ProxyAgent } from 'proxy-agent';
-import { defineConfig, loadEnv, type UserConfig } from 'vite';
+import { loadEnv, type UserConfig } from 'vite';
+import { defineConfig } from 'vite-plus';
 
 const envDirectory = fileURLToPath(new URL('.', import.meta.url));
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -64,7 +65,16 @@ function setupAuthProxy(config: UserConfig) {
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, envDirectory, 'VITE_');
   const isServe = command === 'serve';
-  const apiMode = env.VITE_API_MODE || 'remote';
+  const apiMode =
+    (
+      {
+        'local-api': 'local',
+        'native-api': 'native',
+        'remote-api': 'remote',
+      } as Record<string, string>
+    )[mode] ??
+    env.VITE_API_MODE ??
+    'remote';
   const isLocalAuth = ['local', 'native'].includes(apiMode);
   const apiUrl =
     env.VITE_API_URL ||
@@ -95,6 +105,7 @@ export default defineConfig(({ command, mode }) => {
   const config: UserConfig = {
     base: '/admin/',
     define: {
+      'import.meta.env.VITE_API_MODE': JSON.stringify(apiMode),
       __AUTH_URL__: JSON.stringify(
         isLocalAuth
           ? '/__local-auth/'

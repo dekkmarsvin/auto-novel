@@ -1,8 +1,7 @@
 <script lang="ts" setup>
+import CommunityComments from '@/components/CommunityComments.vue';
 import { subjectKeys } from '@/api/commentSubject';
-import { GenericNovelId } from '@/model/Common';
 import type { WebNovelDto, WebNovelTocItemDto } from '@/model/WebNovel';
-import NovelBottomTabs from '@/pages/novel/components/NovelBottomTabs.vue';
 import { useSettingStore } from '@/stores';
 
 defineProps<{
@@ -38,12 +37,8 @@ const { setting } = storeToRefs(settingStore);
     v-model:theme-glossary-id="novel.themeGlossaryId"
   />
 
-  <NovelBottomTabs
-    :gnid="GenericNovelId.web(providerId, novelId)"
-    :glossary="novel.glossary"
-    v-model:theme-glossary-id="novel.themeGlossaryId"
-    :site="subjectKeys.novel.web(providerId, novelId)"
+  <CommunityComments
     :hide-comment="setting.hideCommmentWebNovel"
-    :locked="false"
+    :site="subjectKeys.novel.web(providerId, novelId)"
   />
 </template>

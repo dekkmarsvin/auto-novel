@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vite-plus/test';
 
 const boundary = vi.hoisted(() => ({
   loaded: vi.fn(),

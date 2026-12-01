@@ -1,5 +1,5 @@
 import { createApp } from 'vue';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { createWebKit } from '../node_modules/@novelia/web-kit/src/create';
 import { useWebKitInternals } from '../node_modules/@novelia/web-kit/src/context';
 import { isCurrentAuthor } from '../src/identity';

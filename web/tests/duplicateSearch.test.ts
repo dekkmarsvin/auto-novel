@@ -1,5 +1,5 @@
 import { effectScope, nextTick, ref } from 'vue';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { useDuplicateSearch } from '../src/pages/novel/duplicateSearch';
 
 describe('Wenku duplicate-search failure fallback', () => {

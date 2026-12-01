@@ -1,16 +1,16 @@
 import ui from '@nuxt/ui/vite';
 // Bundle the SDK TypeScript preset for the Vite configuration loader.
-import { webKitNuxtUiOptions } from './node_modules/@novelia/web-kit/src/ui/nuxt-ui.ts';
-import { storageBootstrapPlugin } from './storageBootstrap.ts';
+import { webKitNuxtUiOptions } from './node_modules/@novelia/web-kit/src/ui/nuxt-ui';
+import { storageBootstrapPlugin } from './storageBootstrap';
 import vue from '@vitejs/plugin-vue';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, URL } from 'node:url';
 import { ProxyAgent } from 'proxy-agent';
 import Sonda from 'sonda/vite';
 import AutoImport from 'unplugin-auto-import/vite';
-import { NaiveUiResolver } from 'unplugin-vue-components/resolvers';
 import type { UserConfig } from 'vite';
-import { defineConfig, loadEnv } from 'vite';
+import { loadEnv } from 'vite';
+import { defineConfig } from 'vite-plus';
 const envDirectory = fileURLToPath(new URL('.', import.meta.url));
 
 function resolveGitCommit(env: Record<string, string>) {
@@ -93,7 +93,16 @@ function setupRemoteAuthProxy(config: UserConfig) {
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, envDirectory, 'VITE_');
   const isServe = command === 'serve';
-  const apiMode = env.VITE_API_MODE || 'remote';
+  const apiMode =
+    (
+      {
+        'local-api': 'local',
+        'native-api': 'native',
+        'remote-api': 'remote',
+      } as Record<string, string>
+    )[mode] ??
+    env.VITE_API_MODE ??
+    'remote';
   if (!['remote', 'local', 'native'].includes(apiMode)) {
     throw new Error('VITE_API_MODE must be remote, local or native');
   }
@@ -123,6 +132,7 @@ export default defineConfig(({ command, mode }) => {
 
   const config: UserConfig = {
     define: {
+      'import.meta.env.VITE_API_MODE': JSON.stringify(apiMode),
       __BUILD_TIME__: JSON.stringify(buildInfo.buildTime),
       __COMMIT_SHA__: JSON.stringify(buildInfo.gitCommit),
       __GIT_REPOSITORY__: JSON.stringify(buildInfo.gitRepository),
@@ -156,10 +166,6 @@ export default defineConfig(({ command, mode }) => {
               {
                 name: 'dep-opencc',
                 test: /\/node_modules\/opencc-js\//,
-              },
-              {
-                name: 'dep-naive',
-                test: /\/node_modules\/naive-ui\//,
               },
               {
                 name: 'vendor',
@@ -214,7 +220,6 @@ export default defineConfig(({ command, mode }) => {
         components: {
           dts: 'src/components.d.ts',
           dirs: ['src/**/components/**'],
-          resolvers: [NaiveUiResolver()],
         },
       }),
       storageBootstrapPlugin({ analytics: 'G-QD8MZ90XFJ' }),

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { TranslateTaskParams } from '../src/domain/translator/tasks/task-descriptor';
 import type { TaskExecutionContext } from '../src/domain/translator/tasks/task';
 
@@ -6,6 +6,7 @@ const boundary = vi.hoisted(() => ({
   fetch: vi.fn(),
   metadata: vi.fn(),
   chapter: vi.fn(),
+  isAdmin: true,
 }));
 vi.mock('../src/api/client', async () => {
   const { default: ky } = await import('ky');
@@ -29,7 +30,7 @@ vi.mock('../src/external', () => ({
   },
 }));
 vi.mock('../src/stores', () => ({
-  useWhoamiStore: () => ({ whoami: { isAdmin: true } }),
+  useWhoamiStore: () => ({ whoami: { isAdmin: boundary.isAdmin } }),
 }));
 // Keep actual HTTP requests; query-cache invalidation is a separate contract.
 vi.mock('../src/repos', async () => {
@@ -97,6 +98,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
     else execution.abort();
   };
   beforeEach(() => {
+    boundary.isAdmin = true;
     requests = [];
     directoryUpdated = false;
     execution = new AbortController();
@@ -118,7 +120,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
       const url = new URL(request.url);
       if (
         request.method === 'GET' &&
-        /\/translate-v2\/gpt$/.test(url.pathname)
+        url.pathname.endsWith('/translate-v2/gpt')
       ) {
         return Response.json({
           titleJp: 'Title',
@@ -156,6 +158,23 @@ describe('pipeline browser crawler and HTTP boundary', () => {
         return Response.json({ jp: 1, zh: 1 });
       return new Response(null, { status: 204 });
     });
+  });
+
+  it('rejects a partial or replaced source directory during non-admin source sync', async () => {
+    boundary.isAdmin = false;
+    boundary.metadata.mockResolvedValue({
+      ...sourceMetadata,
+      toc: [{ chapterId: 'new', title: '替代章节' }],
+    });
+    await new WebTranslationTask('pixiv', 'fixture', 'gpt', params).initialize(
+      context,
+    );
+    expect(requests.filter((request) => request.method === 'PUT')).toHaveLength(
+      0,
+    );
+    expect(context.onLog).toHaveBeenCalledWith(
+      expect.stringContaining('目录缺少已有章节'),
+    );
   });
 
   it('crawls only when execution initializes, refreshes before its snapshot and passes the site glossary to shared work', async () => {
@@ -311,6 +330,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
       boundary.chapter.mockReturnValue(chapter.promise);
       const task = new WebTranslationTask('pixiv', 'fixture', 'gpt', params);
       await task.initialize(context);
+      boundary.isAdmin = true;
       requests = [];
       const operation = task.prepareUnit(
         { kind: 'chapter', chapterId: '1' },
@@ -340,6 +360,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
     });
     const task = new WebTranslationTask('pixiv', 'fixture', 'gpt', params);
     await task.initialize(context);
+    boundary.isAdmin = true;
     requests = [];
     await expect(
       task.prepareUnit({ kind: 'chapter', chapterId: '1' }, context),

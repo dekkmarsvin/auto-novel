@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { authReturnPath } from '../src/authReturnPath';
 
 describe('legacy auth route compatibility', () => {

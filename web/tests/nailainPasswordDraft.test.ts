@@ -1,5 +1,5 @@
 import { effectScope, ref } from 'vue';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { useNailainPasswordDraft } from '../src/pages/other/nailainPasswordDraft';
 
 function deferred<T>() {

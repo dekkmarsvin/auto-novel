@@ -1,5 +1,5 @@
 import * as Vue from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 // The native audio keep-alive is unrelated to storage; both lazy and storage
 // helpers remain production implementations so the old lifetime bug is observable.
@@ -119,7 +119,7 @@ describe('workspace persistence after leaving the first page', () => {
     expect(useGptWorkspaceStore().ref.value.workers).toEqual([oldWorker]);
     page.stop();
 
-    store.addWorker({ ...worker, id: 'added-after-navigation' });
+    store.addWorker({ ...store.ref.value.workers[0], id: 'added-after-navigation' });
     expect(await store.persisted()).toBe(true);
     expect(
       JSON.parse(storage.getItem('workspace-gpt-pipeline')!).workers,
