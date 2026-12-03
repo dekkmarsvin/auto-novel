@@ -14,6 +14,32 @@ interface FavoredList {
 }
 const listFavored = () => client.get('user/favored').json<FavoredList>();
 
+export interface FavoredExport {
+  version: number;
+  exportedAt: string;
+  folders: {
+    type: 'web' | 'wenku';
+    id: string;
+    title: string;
+    novels: {
+      providerId?: string;
+      novelId: string;
+      title: string;
+      titleZh?: string | null;
+    }[];
+  }[];
+}
+
+export interface FavoredExportScope {
+  type?: 'web' | 'wenku';
+  favoredId?: string;
+}
+
+const exportFavored = (searchParams: FavoredExportScope = {}) =>
+  client
+    .get('user/favored/export', { searchParams: { ...searchParams } })
+    .json<FavoredExport>();
+
 //
 
 const listFavoredWebNovel = (
@@ -89,6 +115,7 @@ const unfavoriteWenkuNovel = (favoredId: string, novelId: string) =>
 
 export const FavoredApi = {
   listFavored,
+  exportFavored,
   //
   listFavoredWebNovel,
   createFavoredWeb,
