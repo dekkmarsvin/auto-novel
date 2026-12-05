@@ -168,6 +168,7 @@ fun Route.routeWenkuNovel() {
                 val user = call.user()
                 val filePart = call.receiveMultipart().firstFilePart()
                 call.tryRespond {
+                    user.requireNotBanned()
                     if (filePart == null) throwBadRequest("请求里没有文件")
                     service.createVolume(
                         user = user,
@@ -220,6 +221,7 @@ fun Route.routeWenkuNovel() {
 
             val body = call.receive<Body>()
             call.tryRespond {
+                call.user().requireNotBanned()
                 translateV2Service.updateChapterTranslation(
                     novelId = loc.parent.parent.novelId,
                     translatorId = loc.parent.translatorId,

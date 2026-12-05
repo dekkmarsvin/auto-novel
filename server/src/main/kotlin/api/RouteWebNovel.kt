@@ -341,6 +341,7 @@ fun Route.routeWebNovel() {
         }
         post<WebNovelRes.Id.TranslateV2.ChapterTask> { loc ->
             call.tryRespond {
+                call.user().requireNotBanned()
                 translateV2Service.getChapterTranslateTask(
                     providerId = loc.parent.parent.providerId,
                     novelId = loc.parent.parent.novelId,
@@ -360,6 +361,7 @@ fun Route.routeWebNovel() {
 
             val body = call.receive<Body>()
             call.tryRespond {
+                call.user().requireNotBanned()
                 translateV2Service.updateMetadataTranslation(
                     providerId = loc.parent.parent.providerId,
                     novelId = loc.parent.parent.novelId,
@@ -379,6 +381,7 @@ fun Route.routeWebNovel() {
 
             val body = call.receive<Body>()
             call.tryRespond {
+                call.user().requireNotBanned()
                 translateV2Service.updateChapterTranslation(
                     providerId = loc.parent.parent.providerId,
                     novelId = loc.parent.parent.novelId,
