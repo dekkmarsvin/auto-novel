@@ -327,6 +327,15 @@ retirements recorded in the 2026-10-20 sync manifest.
 - Use the Vite+ workspace scripts. Local/native modes keep loopback boundaries.
   Retain offline daemon coverage in both root test commands and CI.
 
+### 17. December favorites and account permissions (2026-12-09)
+
+- Follow upstream through `42dd7995` for single-folder and bulk favorites export
+  and banned-account permissions. Keep upstream's route-level checks and the
+  fork's existing ThemeGlossary and administrator guards. Community stays
+  behind its deployment setting.
+- Run `api.FavoredExportTest` and `api.AuthenticationTest` in the fork's
+  backend workflow. See the [sync manifest](docs/sync/2026-12-09-upstream-42dd7995.md).
+
 ## Upstream Merge Checklist
 
 Use this checklist whenever syncing from upstream:

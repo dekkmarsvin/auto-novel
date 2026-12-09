@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vite-plus/test';
 import BookshelfMenu from '../src/pages/bookshelf/components/BookshelfMenu.vue';
 
 const boundary = vi.hoisted(() => ({ signedIn: true }));
+vi.mock('../src/api/FavoredApi', () => ({
+  FavoredApi: { exportFavored: vi.fn() },
+}));
 // Keep real Nuxt menu triggers and dialogs without loading icon assets.
 vi.mock('@vicons/material', () => ({
   MoreVertOutlined: () => Vue.h('svg'),
