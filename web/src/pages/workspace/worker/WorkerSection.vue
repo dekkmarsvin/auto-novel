@@ -33,9 +33,9 @@ const emit = defineEmits<{
 }>();
 
 const showWorkerDialog = ref(false);
-const editedWorker = shallowRef<GptPipelineWorker | SakuraWorker>();
+const editingWorker = shallowRef<GptPipelineWorker | SakuraWorker>();
 function openWorkerDialog(worker?: GptPipelineWorker | SakuraWorker) {
-  editedWorker.value = worker;
+  editingWorker.value = worker;
   showWorkerDialog.value = true;
 }
 const isSakura = computed(() => props.translatorId === 'sakura');
@@ -164,12 +164,14 @@ const hasStoppedWorkers = computed(() =>
   />
   <SakuraWorkerDialog
     v-if="isSakura"
-    :worker="editedWorker"
     v-model:show="showWorkerDialog"
+    :worker="editingWorker"
   />
   <GptWorkerDialog
     v-else
-    :worker="editedWorker as GptPipelineWorker | undefined"
     v-model:show="showWorkerDialog"
+    :worker="
+      editingWorker && 'key' in editingWorker ? editingWorker : undefined
+    "
   />
 </template>

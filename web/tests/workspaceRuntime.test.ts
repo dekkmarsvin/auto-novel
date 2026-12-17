@@ -4,7 +4,9 @@ import type { EffectScope } from 'vue';
 import type * as Vue from 'vue';
 import type * as TranslatorModule from '@auto-novel/translator';
 import type { Translator } from '@auto-novel/translator';
+import { Toast } from '@novelia/web-kit';
 
+import type { TranslateJobRecord } from '../src/model/Translator';
 import type {
   PreparedUnit,
   TranslationTask,
@@ -139,6 +141,11 @@ function setup(
         (job) => job.task !== name,
       );
     },
+    deleteJobs: (matches: (job: TranslateJobRecord) => boolean) => {
+      store.ref.value.jobs = store.ref.value.jobs.filter(
+        (job) => !matches(job),
+      );
+    },
   };
   mocks.store = store;
   return { runtime: createRuntime(), store };
@@ -172,6 +179,37 @@ it.each(['sakura', 'gpt'] as const)(
   },
 );
 
+describe('worker synchronization', () => {
+  it('ignores a late startup after another tab deletes the worker', async () => {
+    const local = task('local');
+    const { runtime, store } = setup({ local });
+    const starting = runtime.startWorker('trusted');
+    store.ref.value.workers = [];
+    await starting;
+    expect(runtime.workerStates.value.size).toBe(0);
+    expect(local.initialize).not.toHaveBeenCalled();
+  });
+
+  it('preserves unchanged IDs and stops renamed workers during translation', async () => {
+    const local = task('local');
+    const pending = deferred<string[]>();
+    const translate = vi
+      .fn<Translator['translate']>()
+      .mockReturnValue(pending.promise);
+    mocks.translate = translate;
+    const { runtime, store } = setup({ local });
+    await runtime.startWorker('trusted');
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledOnce());
+    const signal = translate.mock.calls[0][1].signal;
+    store.ref.value.workers = [{ id: 'trusted', trusted: true }];
+    expect(signal.aborted).toBe(false);
+    store.ref.value.workers = [{ id: 'renamed', trusted: true }];
+    expect(signal.aborted).toBe(true);
+    expect(runtime.workerStates.value.size).toBe(0);
+    pending.resolve(['迟到译文']);
+  });
+});
+
 describe('task disposal and replacement', () => {
   it('cancels initialization on disposal without loading the next task', async () => {
     const first = task('local');
@@ -187,7 +225,7 @@ describe('task disposal and replacement', () => {
     pending.resolve();
     await pending.promise;
     expect(next.initialize).not.toHaveBeenCalled();
-    expect(runtime.taskStates.value.size).toBe(0);
+    expect(runtime.taskViews.value.size).toBe(0);
   });
 
   it('synchronously cancels deleted input and ignores its late source', async () => {
@@ -206,7 +244,7 @@ describe('task disposal and replacement', () => {
     await pending.promise;
     await Promise.resolve();
     expect(old.chapterSave).not.toHaveBeenCalled();
-    expect(runtime.taskStates.value.has('old')).toBe(false);
+    expect(runtime.taskViews.value.has('old')).toBe(false);
   });
 
   it('preserves snapshots across sorting but never saves translation from a replaced version', async () => {
@@ -222,12 +260,12 @@ describe('task disposal and replacement', () => {
     await runtime.startWorker('trusted');
     await vi.waitFor(() => expect(mocks.translate).toHaveBeenCalledOnce());
     const signal = old.prepareUnit.mock.calls[0][1].signal;
-    const state = runtime.taskStates.value.get('old');
+    const state = runtime.taskViews.value.get('old')?.state;
     store.ref.value.jobs = store.ref.value.jobs
       .map((job) => ({ ...job }))
       .reverse();
     expect(signal.aborted).toBe(false);
-    expect(runtime.taskStates.value.get('old')).toBe(state);
+    expect(runtime.taskViews.value.get('old')?.state).toBe(state);
     mocks.tasks.set('old', replacement);
     store.ref.value.jobs.find((job) => job.task === 'old')!.createAt = 2;
     expect(signal.aborted).toBe(true);
@@ -270,12 +308,12 @@ describe('save settlement', () => {
       if (action === 'stop') {
         await vi.waitFor(() =>
           expect(
-            runtime.taskStates.value.get('local')?.chapters[0].status,
+            runtime.taskViews.value.get('local')?.state?.chapters[0].status,
           ).toBe('pending'),
         );
         expect(store.ref.value.jobs[0]).not.toHaveProperty('finishAt');
       } else {
-        expect(runtime.taskStates.value.has('local')).toBe(false);
+        expect(runtime.taskViews.value.has('local')).toBe(false);
       }
     },
   );
@@ -389,9 +427,9 @@ describe('whole-chapter trusted scheduling', () => {
     await runtime.startWorker('untrusted');
     runtime.stopWorker('trusted');
     await vi.waitFor(() => expect(local.chapterSave).toHaveBeenCalledOnce());
-    expect(runtime.taskStates.value.get('remote')?.chapters[0].status).toBe(
-      'pending',
-    );
+    expect(
+      runtime.taskViews.value.get('remote')?.state?.chapters[0].status,
+    ).toBe('pending');
     await runtime.startWorker('trusted');
     await vi.waitFor(() => expect(remote.chapterSave).toHaveBeenCalledOnce());
     pending.resolve(lateSource(remote.chapterSave));
@@ -415,9 +453,9 @@ describe('whole-chapter trusted scheduling', () => {
     runtime.stopWorker('trusted');
     pending.resolve(['迟到译文']);
     await vi.waitFor(() =>
-      expect(runtime.taskStates.value.get('remote')?.metadataUnit?.status).toBe(
-        'pending',
-      ),
+      expect(
+        runtime.taskViews.value.get('remote')?.state?.metadataUnit?.status,
+      ).toBe('pending'),
     );
     expect(remote.metadataSave).not.toHaveBeenCalled();
     expect(store.ref.value.jobs[0]).not.toHaveProperty('finishAt');
@@ -469,6 +507,62 @@ describe('Sakura 等待节点', () => {
   });
 });
 
+describe('批量清理任务', () => {
+  /** 依次为：已完成、翻译中、待处理。 */
+  async function setupMixedJobs() {
+    vi.mocked(Toast.info).mockClear();
+    const finished = task('local');
+    const active = task('local');
+    const waiting = task('local');
+    // 调度器会预取后续原文；让预取落在翻译中的任务，待处理任务才真正未开始。
+    active.chapters = Array.from({ length: 10 }, (_, order) => ({
+      ...active.chapters[0],
+      chapterId: String(order + 1),
+      order,
+    }));
+    const pending = deferred<string[]>();
+    mocks.translate = vi
+      .fn<Translator['translate']>()
+      .mockResolvedValueOnce(['译文'])
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(['译文']);
+    const { runtime, store } = setup({ finished, active, waiting });
+    await runtime.startWorker('trusted');
+    await vi.waitFor(() => expect(mocks.translate).toHaveBeenCalledTimes(2));
+    expect(store.ref.value.jobs[0]).toHaveProperty('finishAt');
+    const statusOf = (name: string) =>
+      runtime.taskViews.value.get(name)?.state?.chapters[0].status;
+    expect(statusOf('active')).toBe('translating');
+    expect(statusOf('waiting')).toBe('pending');
+    const names = () => store.ref.value.jobs.map((job) => job.task);
+    return { runtime, active, waiting, pending, names };
+  }
+
+  it('清空任务时保留执行中的任务', async () => {
+    const { runtime, active, waiting, pending, names } = await setupMixedJobs();
+    runtime.deleteJobs('all');
+    expect(names()).toEqual(['active']);
+    expect(Toast.info).toHaveBeenCalledExactlyOnceWith(
+      '已保留 1 个正在翻译或保存的任务',
+    );
+    pending.resolve(['译文']);
+    await vi.waitFor(() =>
+      expect(active.chapterSave).toHaveBeenCalledTimes(10),
+    );
+    expect(waiting.prepareUnit).not.toHaveBeenCalled();
+  });
+
+  it('只清除已完成的任务', async () => {
+    const { runtime, active, waiting, pending, names } = await setupMixedJobs();
+    runtime.deleteJobs('completed');
+    expect(names()).toEqual(['active', 'waiting']);
+    expect(Toast.info).not.toHaveBeenCalled();
+    pending.resolve(['译文']);
+    await vi.waitFor(() => expect(waiting.chapterSave).toHaveBeenCalledOnce());
+    expect(active.chapterSave).toHaveBeenCalledTimes(10);
+  });
+});
+
 describe('timeouts and retry', () => {
   it('requires manual retry when the translator aborts without cancellation', async () => {
     const local = task('local');
@@ -479,9 +573,9 @@ describe('timeouts and retry', () => {
     const { runtime } = setup({ local });
     await runtime.startWorker('trusted');
     await vi.waitFor(() =>
-      expect(runtime.taskStates.value.get('local')?.chapters[0].status).toBe(
-        'error',
-      ),
+      expect(
+        runtime.taskViews.value.get('local')?.state?.chapters[0].status,
+      ).toBe('error'),
     );
     expect(mocks.translate).toHaveBeenCalledOnce();
     expect(local.chapterSave).not.toHaveBeenCalled();
@@ -503,9 +597,9 @@ describe('timeouts and retry', () => {
     expect(blocked.prepareUnit).toHaveBeenCalledOnce();
     expect(healthy.prepareUnit).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(runtime.taskStates.value.get('blocked')?.chapters[0].status).toBe(
-      'error',
-    );
+    expect(
+      runtime.taskViews.value.get('blocked')?.state?.chapters[0].status,
+    ).toBe('error');
     expect(blocked.prepareUnit.mock.calls[0][1].signal.aborted).toBe(true);
     expect(healthy.chapterSave).toHaveBeenCalledOnce();
     expect(store.ref.value.jobs[1]).toHaveProperty('finishAt');
@@ -526,9 +620,9 @@ describe('timeouts and retry', () => {
     await vi.waitFor(() => expect(next.chapterSave).toHaveBeenCalledOnce());
     expect(web.chapterSave).toHaveBeenCalledOnce();
     expect(web.metadataSave).not.toHaveBeenCalled();
-    expect(runtime.taskStates.value.get('web')?.metadataUnit?.status).toBe(
-      'error',
-    );
+    expect(
+      runtime.taskViews.value.get('web')?.state?.metadataUnit?.status,
+    ).toBe('error');
     expect(store.ref.value.jobs[0]).not.toHaveProperty('finishAt');
     mocks.translate = vi
       .fn<Translator['translate']>()
@@ -552,7 +646,9 @@ describe('timeouts and retry', () => {
     const { runtime } = setup({ blocked, next });
     await runtime.startWorker('trusted');
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(runtime.taskErrors.value.get('blocked')).toContain('超时');
+    expect(
+      runtime.taskViews.value.get('blocked')?.initializationError,
+    ).toContain('超时');
     expect(next.chapterSave).toHaveBeenCalledOnce();
     pending.resolve();
     await vi.advanceTimersByTimeAsync(0);
@@ -566,10 +662,14 @@ describe('timeouts and retry', () => {
     const { runtime } = setup({ failed });
     await runtime.startWorker('trusted');
     await vi.waitFor(() =>
-      expect(runtime.taskErrors.value.get('failed')).toBe('目录加载失败'),
+      expect(runtime.taskViews.value.get('failed')?.initializationError).toBe(
+        '目录加载失败',
+      ),
     );
     runtime.retryTask('failed');
     await vi.waitFor(() => expect(failed.chapterSave).toHaveBeenCalledOnce());
-    expect(runtime.taskErrors.value.has('failed')).toBe(false);
+    expect(
+      runtime.taskViews.value.get('failed')?.initializationError,
+    ).toBeUndefined();
   });
 });

@@ -128,6 +128,14 @@ function context(storage: MemoryStorage, locks: QueuedLocks) {
     initialized: persistence.initialized,
     persistenceError: persistence.error,
     persisted: vi.fn(persistence.persisted),
+    updateWorker(oldId: string, value: GptPipelineWorker) {
+      const { workers } = persistence.ref.value;
+      const index = workers.findIndex((w) => w.id === oldId);
+      if (index < 0 || workers.some((w, i) => i !== index && w.id === value.id))
+        return false;
+      workers[index] = value;
+      return true;
+    },
   };
   cleanups.push(() => scope.stop());
   const receiveStorage = async () => {

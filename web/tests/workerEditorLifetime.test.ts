@@ -9,7 +9,12 @@ const workers = ref({
     { id: 'original', model: 'm', endpoint: '', key: '', concurrency: 1 },
   ],
 });
-vi.mock('@/stores', () => ({ useWorkspaceStore: () => ({ ref: workers }) }));
+// GPT 翻译器只在 gpt-pipeline 中；读错工作区时列表为空，下面找不到编辑按钮。
+vi.mock('@/stores', () => ({
+  useWorkspaceStore: (id: string) => ({
+    ref: id === 'gpt-pipeline' ? workers : ref({ workers: [] }),
+  }),
+}));
 
 it('retains the open editor when another tab replaces and renames the worker row', async () => {
   const editor = defineComponent({

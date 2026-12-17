@@ -243,7 +243,7 @@ describe('pipeline workspace integration', () => {
     await nextTick();
     expect(old.saves).not.toHaveBeenCalled();
     expect(
-      ws.runtime.taskStates.value.get('local/active')?.chapters[0].status,
+      ws.runtime.taskViews.value.get('local/active')?.state?.chapters[0].status,
     ).toBe('done');
   });
 });
