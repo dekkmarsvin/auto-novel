@@ -1,8 +1,12 @@
 import type { Glossary } from './Glossary';
-import type {
-  OpenAiProfileSelection,
-  TranslatorConfig,
-} from '@auto-novel/translator';
+import type { TranslatorConfig } from '@auto-novel/translator';
+import {
+  type LlmProfileId,
+  type ReasoningEffort,
+  type ChapterPresetId,
+  findChapterPresetGroup,
+  getChapterModelPreset,
+} from '@auto-novel/translator/metadata';
 
 export type TranslatorId = 'sakura' | 'youdao' | 'gpt';
 
@@ -19,7 +23,25 @@ export interface GptWorker {
 
 export interface GptPipelineWorker extends GptWorker {
   concurrency: number;
-  profile?: OpenAiProfileSelection;
+  profile?: LlmProfileId;
+  reasoningEffort?: ReasoningEffort;
+  preset?: TranslatorPresetId;
+}
+
+export type TranslatorPresetId = 'general' | ChapterPresetId;
+
+/** 只在读取旧工作区时展开 profile.values，具体强度由翻译器校验。 */
+export function migrateGptProfile(worker: GptPipelineWorker) {
+  const legacy: unknown = worker.profile;
+  if (!legacy || typeof legacy !== 'object' || !('id' in legacy)) return;
+  const { id, values } = legacy as {
+    id: LlmProfileId;
+    values?: { reasoning_effort?: ReasoningEffort | '__default__' | null };
+  };
+  const effort = values?.reasoning_effort;
+  worker.profile = id;
+  worker.reasoningEffort =
+    effort === '__default__' ? undefined : (effort ?? undefined);
 }
 
 export interface SakuraWorker {
@@ -36,15 +58,38 @@ export function toTranslatorConfig(
   worker: GptPipelineWorker | SakuraWorker,
 ): TranslatorConfig {
   if (translatorId === 'sakura') {
-    return { kind: 'sakura', endpoint: worker.endpoint, prevSegLength: 500 };
+    return {
+      kind: 'sakura',
+      endpoint: worker.endpoint,
+      requestConcurrency: worker.concurrency ?? 1,
+      segmentLength: 500,
+      prevSegLength: 500,
+    };
   }
   const gpt = worker as GptPipelineWorker;
+  const preset = findChapterPresetGroup(gpt.preset);
+  if (preset) {
+    const model = getChapterModelPreset(preset, gpt.model);
+    if (gpt.endpoint.replace(/\/+$/, '') !== model.endpoint)
+      throw new Error('整章预设与已保存的 API 端点不符，请确认服务商');
+
+    return {
+      kind: 'openai',
+      strategy: 'chapter',
+      preset: model,
+      key: gpt.key,
+      requestConcurrency: gpt.concurrency ?? 1,
+    };
+  }
   return {
     kind: 'openai',
     endpoint: gpt.endpoint,
     key: gpt.key,
     model: gpt.model,
     profile: gpt.profile,
+    reasoningEffort: gpt.reasoningEffort,
+    requestConcurrency: worker.concurrency ?? 1,
+    segmentLength: undefined,
   };
 }
 

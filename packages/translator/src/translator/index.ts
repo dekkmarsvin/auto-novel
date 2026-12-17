@@ -1,20 +1,11 @@
 import type { Translator } from '@/types';
 
-import {
-  OpenAiTranslator,
-  type OpenAiTranslatorConfig,
-} from './translator/llm';
-import {
-  SakuraTranslator,
-  type SakuraTranslatorConfig,
-} from './translator/sakura';
-import {
-  YoudaoTranslator,
-  type YoudaoTranslatorConfig,
-} from './translator/youdao';
+import { LlmTranslator, type LlmTranslatorConfig } from './llm';
+import { SakuraTranslator, type SakuraTranslatorConfig } from './sakura';
+import { YoudaoTranslator, type YoudaoTranslatorConfig } from './youdao';
 
 export type TranslatorConfig =
-  | ({ kind: 'openai' } & OpenAiTranslatorConfig)
+  | ({ kind: 'openai' } & LlmTranslatorConfig)
   | ({ kind: 'sakura' } & SakuraTranslatorConfig)
   | ({ kind: 'youdao' } & YoudaoTranslatorConfig);
 
@@ -23,7 +14,7 @@ export function createTranslator(
 ): Promise<Translator> {
   switch (config.kind) {
     case 'openai':
-      return Promise.resolve(new OpenAiTranslator(config));
+      return Promise.resolve(new LlmTranslator(config));
     case 'sakura':
       return SakuraTranslator.create(config);
     case 'youdao':

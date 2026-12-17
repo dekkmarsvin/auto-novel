@@ -22,7 +22,6 @@ const {
   taskStates,
   taskErrors,
   workerStates,
-  workerErrors,
   startWorker,
   stopWorker,
   startAllWorkers,
@@ -65,7 +64,6 @@ const {
       v-else
       :translator-id="translatorId"
       :worker-states="workerStates"
-      :worker-errors="workerErrors"
       :clear-translation-cache="clearTranslationCache"
       @start="startWorker"
       @stop="stopWorker"

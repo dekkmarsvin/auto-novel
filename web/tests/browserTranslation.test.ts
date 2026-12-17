@@ -209,7 +209,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
       tracker,
       context.signal,
     );
-    expect(work).toMatchObject({
+    expect(work?.input).toMatchObject({
       lines: ['source from server task'],
       glossary: combinedGlossary,
       trustedOnly: true,
@@ -226,7 +226,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
           request.method === 'PUT' && request.url.endsWith('/chapter/1'),
       ),
     ).toBe(true);
-    await work!.onComplete({ lines: ['translated'], failed: [] });
+    await work!.complete(['translated']);
     const upload = requests.find((request) =>
       request.url.endsWith('/translate-v2/gpt/chapter/1'),
     )!;
@@ -268,7 +268,7 @@ describe('pipeline browser crawler and HTTP boundary', () => {
           );
         });
       });
-      const saving = work!.onComplete({ lines: ['translated'], failed: [] });
+      const saving = work!.complete(['translated']);
       const rejected = expect(saving).rejects.toMatchObject({
         name: 'AbortError',
       });

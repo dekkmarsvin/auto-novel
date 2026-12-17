@@ -1,16 +1,17 @@
+import type { Logger, PromptContext, Translator, PromptBuilder } from '@/types';
+import { bindExecutor } from '@/executor';
 import type {
-  Logger,
-  SegmentContext,
-  TranslateRequest,
-  Translator,
-  PromptBuilder,
-} from '@/types';
+  SegmentBackend,
+  SegmentTranslateRequest,
+  SegmentExecutorOptions,
+} from '@/executor/segment/types';
 
-import { validateTranslationLines } from '@/pipeline/lines';
+import { validateTranslationLines } from '@/lines';
 import { getPreviousSource, isAbortError } from '@/utils';
 import { TranslationRejected } from '@/errors';
-import { createTranslationCacheKey } from '@/cache';
+import { createTranslationCacheKey } from './segment-cache';
 import { createOpenAiApi } from './sakura-client';
+import { SegmentExecutor } from '@/executor/segment/executor';
 import {
   allowModels,
   cleanSakuraOutput,
@@ -20,9 +21,9 @@ import {
 
 export type SakuraVersion = '0.8' | '0.9' | '0.10' | '1.0';
 
-export type SakuraTranslatorConfig = {
+export type SakuraTranslatorConfig = SegmentExecutorOptions & {
   endpoint: string;
-  /** 前文原文的最大字符数；流水线默认提供最近 500 字符。 */
+  /** 前文原文的最大字符数；内部分段执行器默认提供最近 500 字符。 */
   prevSegLength?: number;
   promptBuilder?: PromptBuilder;
   log?: Logger;
@@ -33,7 +34,7 @@ type SakuraModel = {
   readonly meta: ModelMeta;
 };
 
-type ResolvedSakuraTranslatorConfig = {
+type ResolvedSakuraTranslatorConfig = SegmentExecutorOptions & {
   model?: SakuraModel;
   api: ReturnType<typeof createOpenAiApi>;
   version: SakuraVersion;
@@ -51,6 +52,7 @@ export class SakuraTranslator implements Translator {
   readonly trusted: boolean;
   readonly untrustedReason?: string;
   private readonly detectedModel?: SakuraModel;
+  readonly translate: Translator['translate'];
 
   /** 探测结果只读公开；审批使用的模型及元数据在创建后不可变。 */
   get model(): SakuraModel | undefined {
@@ -64,6 +66,15 @@ export class SakuraTranslator implements Translator {
     this.prevSegLength = config.prevSegLength;
     this.promptBuilder = config.promptBuilder;
     this.log = config.log;
+
+    const backend: SegmentBackend = {
+      log: this.log,
+      translate: (request) => this.translateSegment(request),
+      fallback: (request) => this.fallback(request),
+      getCacheKey: (input) => this.getCacheKey(input),
+    };
+    this.translate = bindExecutor(this, new SegmentExecutor(backend, config));
+
     this.untrustedReason = this.modelRejection();
     this.trusted = this.untrustedReason === undefined;
     this.log(this.untrustedReason ?? `模型为${this.model?.id}，允许上传`);
@@ -79,6 +90,7 @@ export class SakuraTranslator implements Translator {
     const model = await SakuraTranslator.detectModel(api, log);
     const version = SakuraTranslator.detectVersion(model?.id);
     return new SakuraTranslator({
+      ...config,
       model,
       api,
       version,
@@ -102,7 +114,10 @@ export class SakuraTranslator implements Translator {
     return undefined;
   }
 
-  getCacheKey({ lines, context }: Pick<TranslateRequest, 'lines' | 'context'>) {
+  getCacheKey({
+    lines,
+    context,
+  }: Pick<SegmentTranslateRequest, 'lines' | 'context'>) {
     return createTranslationCacheKey(
       this.model?.id,
       lines,
@@ -112,12 +127,12 @@ export class SakuraTranslator implements Translator {
     );
   }
 
-  async translate({
+  async translateSegment({
     lines,
     context,
     signal,
     attempt,
-  }: TranslateRequest): Promise<string[]> {
+  }: SegmentTranslateRequest): Promise<string[]> {
     if (lines.length === 0) return [];
     const translateContext = this.contextFor(context);
 
@@ -158,13 +173,13 @@ export class SakuraTranslator implements Translator {
     lines,
     context,
     signal,
-  }: TranslateRequest): Promise<string[]> {
+  }: SegmentTranslateRequest): Promise<string[]> {
     this.log('逐行翻译');
     return this.translateLineByLine(lines, this.contextFor(context), signal);
   }
 
   /** 按配置裁剪前文原文。 */
-  private contextFor(context?: SegmentContext): SegmentContext {
+  private contextFor(context?: PromptContext): PromptContext {
     return {
       ...context,
       previousSource: getPreviousSource(
@@ -207,7 +222,7 @@ export class SakuraTranslator implements Translator {
 
   private async createChatCompletions(
     lines: readonly string[],
-    context?: SegmentContext,
+    context?: PromptContext,
     hasDegradation?: boolean,
     signal?: AbortSignal,
   ): Promise<{ text: string; hasDegradation: boolean }> {
@@ -238,7 +253,7 @@ export class SakuraTranslator implements Translator {
 
   private async translateLineByLine(
     lines: readonly string[],
-    context?: SegmentContext,
+    context?: PromptContext,
     signal?: AbortSignal,
   ): Promise<string[]> {
     const sourceLines = context?.previousSource
@@ -251,7 +266,7 @@ export class SakuraTranslator implements Translator {
     for (const [index, line] of lines.entries()) {
       signal?.throwIfAborted();
 
-      const lineContext: SegmentContext = {
+      const lineContext: PromptContext = {
         ...context,
         previousSource: getPreviousSource(
           sourceLines,

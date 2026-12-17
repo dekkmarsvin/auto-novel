@@ -31,7 +31,8 @@ const worker = (id: string): GptPipelineWorker => ({
   endpoint: 'https://synthetic.test/v1',
   key: `synthetic-${id}`,
   concurrency: 1,
-  profile: { id: 'deepseek', values: { reasoning_effort: 'high' } },
+  profile: 'deepseek',
+  reasoningEffort: 'high',
 });
 const initial = () => ({
   workers: [worker('one'), worker('two')],
@@ -244,11 +245,7 @@ describe('GPT dialog opening baseline with coordinated persistence', () => {
       const dialog = mountDialog(a);
       dialog.controls.formValue.value.key = 'synthetic-local-draft';
       const remote = b.store.ref.value.workers[0];
-      if (field === 'profile')
-        remote.profile = {
-          id: 'deepseek',
-          values: { reasoning_effort: 'max' },
-        };
+      if (field === 'profile') remote.reasoningEffort = 'max';
       else if (field === 'endpoint') remote.endpoint = 'https://remote.test/v1';
       else remote.key = 'synthetic-remote';
       expect(await b.store.persisted()).toBe(true);

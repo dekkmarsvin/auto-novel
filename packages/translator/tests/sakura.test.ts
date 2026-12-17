@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import { SakuraTranslator } from '../src/translator/sakura';
-import { TranslationPipeline } from '../src/pipeline/pipeline';
+
 import type { Translator } from '../src/types';
 
 const json = (body: unknown) =>
@@ -10,15 +10,10 @@ const json = (body: unknown) =>
   });
 
 async function translateWith(translator: Translator, lines: string[]) {
-  const pipeline = new TranslationPipeline();
-  pipeline.registerTranslator(translator);
-  try {
-    const result = await pipeline.translate({ lines });
-    expect(result.failed).toEqual([]);
-    return result.lines;
-  } finally {
-    pipeline.dispose();
-  }
+  return translator.translate(
+    { lines },
+    { signal: new AbortController().signal, onProgress: vi.fn() },
+  );
 }
 
 describe('SakuraTranslator line-by-line fallback', () => {

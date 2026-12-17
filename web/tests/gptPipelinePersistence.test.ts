@@ -219,7 +219,7 @@ describe('GPT Pipeline coordinated persistence', () => {
     expect(await existing.persisted()).toBe(false);
     expect(JSON.parse(storage.getItem(key)!).workers).toEqual([
       currentWorker,
-      { ...oldWorker, concurrency: 1, profile: { id: 'openai' } },
+      { ...oldWorker, concurrency: 1, profile: 'openai' },
     ]);
     expect(storage.getItem('workspace-gpt')).toBe(source);
     expect(storage.getItem(gptWorkerMigrationKey)).toBe('1');

@@ -48,7 +48,7 @@ interface Controls {
     endpoint: string;
     key: string;
     profileId: string;
-    profileValues: Record<string, unknown>;
+    reasoningEffort: string;
   }>;
   keyText: Vue.Ref<string>;
   modelText: Vue.Ref<string>;
@@ -57,16 +57,8 @@ interface Controls {
   >;
   workerNames: Record<string, string>;
   workerConcurrencies: Record<string, number>;
-  currentProfile: Vue.ComputedRef<{
-    fields: {
-      key: string;
-      options: readonly { label: string; value: string | number }[];
-    }[];
-  }>;
-  profileFieldOptions(field: {
-    key: string;
-    options: readonly { label: string; value: string | number }[];
-  }): { label: string; value: string | number }[];
+  currentProfile: Vue.ComputedRef<{ efforts: string[] }>;
+  effortOptions: Vue.ComputedRef<{ label: string; value: string }[]>;
   onProfileChange(id: string): void;
   onEndpointInput(value: string): void;
   submit(): Promise<void>;
@@ -214,16 +206,12 @@ describe('GPT worker profile compatibility', () => {
 
   it('repairs an invalid profile only in the draft until the user saves', async () => {
     const worker = storedWorker({
-      profile: {
-        id: 'gemini',
-        values: { reasoning_effort: 'invalid' },
-      } as never,
+      profile: 'gemini',
+      reasoningEffort: 'invalid' as never,
     });
     const { controls, records, persisted } = await modal(worker);
     expect(controls.formValue.value.profileId).toBe('gemini');
-    expect(controls.formValue.value.profileValues.reasoning_effort).toBe(
-      '__default__',
-    );
+    expect(controls.formValue.value.reasoningEffort).toBe('default');
     expect(records.value.workers[0]).toEqual(worker);
     expect(persisted).not.toHaveBeenCalled();
     expect(Toast.warning).toHaveBeenCalledWith(
@@ -246,30 +234,24 @@ describe('GPT worker profile compatibility', () => {
     await controls.submit();
     expect(records.value.workers[0]).toEqual({
       ...worker,
-      profile: {
-        id: 'openai-responses',
-        values: { reasoning_effort: '__default__' },
-      },
+      profile: 'openai-responses',
     });
   });
 
   it('preserves saved Gemini values and endpoint when reopening the form for another worker', async () => {
     const worker = storedWorker({
       // Older saved workers can contain values outside the current picker.
-      profile: JSON.parse('{"id":"gemini","values":{"reasoning_effort":"minimal"}}'),
+      profile: 'gemini',
+      reasoningEffort: 'minimal',
     });
     const { controls, props, records } = await modal(worker);
-    const field = controls.currentProfile.value.fields[0];
-    expect(controls.profileFieldOptions(field)).toContainEqual({
+    const field = controls.currentProfile.value;
+    expect(controls.effortOptions.value).toContainEqual({
       label: 'minimal',
       value: 'minimal',
     });
-    expect(field.options.some((option) => option.value === 'minimal')).toBe(
-      false,
-    );
-    expect(controls.formValue.value.profileValues.reasoning_effort).toBe(
-      'minimal',
-    );
+    expect(field.efforts.some((option) => option === 'minimal')).toBe(false);
+    expect(controls.formValue.value.reasoningEffort).toBe('minimal');
     await controls.submit();
     expect(records.value.workers[0]).toEqual(worker);
 
@@ -278,7 +260,8 @@ describe('GPT worker profile compatibility', () => {
       endpoint: 'https://second-provider.test/v1',
       key: 'synthetic-second-provider-key',
       // Older saved workers can contain values outside the current picker.
-      profile: JSON.parse('{"id":"gemini","values":{"reasoning_effort":"none"}}'),
+      profile: 'gemini',
+      reasoningEffort: 'none',
     });
     records.value.workers.push(other);
     props.show = false;
@@ -286,14 +269,12 @@ describe('GPT worker profile compatibility', () => {
     props.worker = other;
     props.show = true;
     await Vue.nextTick();
-    expect(controls.formValue.value.profileValues.reasoning_effort).toBe(
-      'none',
-    );
-    expect(controls.profileFieldOptions(field)).toContainEqual({
+    expect(controls.formValue.value.reasoningEffort).toBe('none');
+    expect(controls.effortOptions.value).toContainEqual({
       label: 'none',
       value: 'none',
     });
-    expect(field.options.some((option) => option.value === 'none')).toBe(false);
+    expect(field.efforts.some((option) => option === 'none')).toBe(false);
     await controls.submit();
     expect(records.value.workers[1]).toEqual(other);
     controls.onProfileChange('anthropic');
@@ -301,7 +282,7 @@ describe('GPT worker profile compatibility', () => {
     expect(records.value.workers[1]).toMatchObject({
       endpoint: other.endpoint,
       key: other.key,
-      profile: { id: 'anthropic' },
+      profile: 'anthropic',
     });
     expect(records.value.workers[0]).toEqual(worker);
   });
@@ -334,10 +315,7 @@ describe('GPT worker profile compatibility', () => {
         endpoint: 'https://chosen-provider.test/v1',
         key: 'synthetic-chosen-provider-key',
         concurrency: 1,
-        profile: {
-          id: 'openai-responses',
-          values: { reasoning_effort: '__default__' },
-        },
+        profile: 'openai-responses',
       },
     ]);
   });
@@ -374,10 +352,7 @@ describe('batch GPT worker creation', () => {
         key: 'synthetic-two',
         endpoint: 'https://api.deepseek.com',
         concurrency: 7,
-        profile: {
-          id: 'deepseek',
-          values: { reasoning_effort: '__default__' },
-        },
+        profile: 'deepseek',
       },
       {
         id: 'model-a (3)',
@@ -385,10 +360,7 @@ describe('batch GPT worker creation', () => {
         key: 'synthetic-one',
         endpoint: 'https://api.deepseek.com',
         concurrency: 1,
-        profile: {
-          id: 'deepseek',
-          values: { reasoning_effort: '__default__' },
-        },
+        profile: 'deepseek',
       },
     ]);
   });

@@ -2,7 +2,10 @@ import type * as VueModule from 'vue';
 import type * as TranslatorModule from '@auto-novel/translator';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { effectScope, nextTick, ref, type EffectScope } from 'vue';
-import type { TranslateRequest } from '@auto-novel/translator';
+import type {
+  TranslationText,
+  TranslationExecution,
+} from '@auto-novel/translator';
 import type {
   PreparedUnit,
   TranslationTask,
@@ -117,12 +120,16 @@ function workspace(
   };
   boundary.workerStore = workerStore;
   boundary.jobStore = jobStore;
-  const calls: { request: TranslateRequest; complete(): void }[] = [];
+  const calls: {
+    request: TranslationText & TranslationExecution;
+    complete(): void;
+  }[] = [];
   boundary.createTranslator.mockResolvedValue({
     trusted: true,
-    translate: (request: TranslateRequest) =>
+    translate: (text: TranslationText, execution: TranslationExecution) =>
       new Promise<readonly string[]>((resolve, reject) => {
-        const signal = request.signal!;
+        const request = { ...text, ...execution };
+        const signal = request.signal;
         signal.throwIfAborted();
         const abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort, { once: true });
@@ -174,21 +181,23 @@ describe('pipeline workspace integration', () => {
     const active = task('active', 20);
     const ws = workspace({ active });
     await ws.runtime.startWorker('offline');
-    await vi.waitFor(() => expect(ws.calls).toHaveLength(2));
-    // The new queue follows worker concurrency rather than the retired fixed
-    // 66-chapter window. Blocked models must not eagerly prepare all chapters.
+    await vi.waitFor(() => expect(ws.calls).toHaveLength(1));
+    // A custom translator has one scheduler slot. Its request budget must
+    // still bound preparation while the provider is blocked.
     expect(active.prepareUnit.mock.calls.length).toBeLessThan(20);
-    expect(ws.calls[0].request.context?.glossary).toEqual({
+    expect(ws.calls[0].request.glossary).toEqual({
       共通: '主題術語',
       人名: '小說覆寫',
     });
     ws.calls[0].complete();
-    await vi.waitFor(() => expect(ws.calls).toHaveLength(3));
+    await vi.waitFor(() => expect(ws.calls).toHaveLength(2));
     expect(active.saves).toHaveBeenCalledExactlyOnceWith('0', [
       '译文:active/0 共通 人名',
     ]);
     ws.scope.stop();
-    expect(ws.calls.every(({ request }) => request.signal!.aborted)).toBe(true);
+    expect(
+      ws.calls.slice(1).every(({ request }) => request.signal!.aborted),
+    ).toBe(true);
     ws.calls.forEach((call) => call.complete());
     await nextTick();
     expect(active.saves).toHaveBeenCalledOnce();

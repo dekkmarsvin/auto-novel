@@ -1,60 +1,116 @@
+import type { Logger, PromptBuilder, PromptContext, Translator } from '@/types';
+import { bindExecutor } from '@/executor';
 import type {
-  Logger,
-  PromptBuilder,
-  SegmentContext,
-  TranslateRequest,
-  Translator,
-} from '@/types';
+  SegmentTranslateRequest,
+  SegmentBackend,
+  SegmentExecutorOptions,
+} from '@/executor/segment/types';
 import { getPreviousSource, isAbortError, randomUUID } from '@/utils';
 
-import { createPiAiCompletion, type PiAiProtocol } from './llm-client';
+import { createPiAiCompletion, type LlmRequestConfig } from './llm-client';
 import { TranslationRejected } from '@/errors';
 import { createOpenAiPromptBuilder } from './llm-prompt';
-import { createTranslationCacheKey } from '@/cache';
+import { createTranslationCacheKey } from './segment-cache';
+import { createChapterBackend } from './llm-chapter-prompt';
+import { SegmentExecutor } from '@/executor/segment/executor';
+import { ChapterExecutor } from '@/executor/chapter/executor';
+import type { ChapterPreset } from './llm-chapter-presets';
 
 import {
-  resolveOpenAiProfile,
-  type OpenAiProfileSelection,
-} from './llm-profiles';
+  resolveLlmProfile,
+  type LlmProfileId,
+  type ReasoningEffort,
+} from './llm-segment-profiles';
 
-export type OpenAiTranslatorConfig = {
+export type LlmSegmentConfig = SegmentExecutorOptions & {
+  strategy?: 'segment';
   endpoint: string;
   key: string;
   model: string;
   /** 持久化数据未经类型校验，构造时统一校验一次。 */
-  profile?: OpenAiProfileSelection;
+  profile?: LlmProfileId;
+  reasoningEffort?: ReasoningEffort;
   promptBuilder?: PromptBuilder;
   log?: Logger;
 };
 
-export class OpenAiTranslator implements Translator {
+type LlmChapterConfig = {
+  strategy: 'chapter';
+  preset: ChapterPreset;
+  key: string;
+  requestConcurrency?: number;
+  log?: Logger;
+};
+
+export type LlmTranslatorConfig = LlmSegmentConfig | LlmChapterConfig;
+
+function createChapterExecutor({
+  preset,
+  key,
+  requestConcurrency,
+  log,
+}: LlmChapterConfig) {
+  return new ChapterExecutor({
+    requestConcurrency,
+    log,
+    backend: createChapterBackend(preset, async (messages, signal) => {
+      const { text } = await createPiAiCompletion({
+        protocol: preset.protocol,
+        endpoint: preset.endpoint,
+        model: preset.model,
+        requestParams: preset.requestParams,
+        key,
+        messages,
+        signal,
+      });
+      return text;
+    }),
+  });
+}
+
+export class LlmTranslator implements Translator {
   readonly trusted = true;
-  private endpoint: string;
-  private key: string;
-  private protocol: PiAiProtocol;
-  private model: string;
-  private profileParams: Record<string, unknown>;
-  private reasoningEffort: string;
+  readonly translate: Translator['translate'];
+
+  constructor(config: LlmTranslatorConfig) {
+    const executor =
+      config.strategy === 'chapter'
+        ? createChapterExecutor(config)
+        : new SegmentExecutor(
+            new LlmSegmentBackend(config, this.trusted),
+            config,
+          );
+    this.translate = bindExecutor(this, executor);
+  }
+}
+
+export class LlmSegmentBackend implements SegmentBackend {
+  private readonly request: LlmRequestConfig & { key: string };
   private readonly sessionId = randomUUID();
   private promptBuilder: PromptBuilder;
   readonly log: Logger;
 
-  constructor(config: OpenAiTranslatorConfig) {
-    this.endpoint = config.endpoint;
-    this.key = config.key;
-    const profile = resolveOpenAiProfile(config.profile);
-    this.protocol = profile.protocol;
-    this.model = config.model;
-    this.profileParams = profile.requestParams;
-    this.reasoningEffort = profile.reasoningEffort;
+  constructor(
+    config: LlmSegmentConfig,
+    private readonly trusted: boolean,
+  ) {
+    this.request = {
+      endpoint: config.endpoint,
+      key: config.key,
+      model: config.model,
+      ...resolveLlmProfile(config.profile, config.reasoningEffort),
+    };
     this.promptBuilder = config.promptBuilder ?? createOpenAiPromptBuilder();
     this.log = config.log ?? (() => {});
-    this.log(`请求思考强度：${this.reasoningEffort}`);
+    this.log(`请求思考强度：${config.reasoningEffort ?? '默认'}`);
   }
 
-  getCacheKey({ lines, context }: Pick<TranslateRequest, 'lines' | 'context'>) {
+  getCacheKey({
+    lines,
+    context,
+  }: Pick<SegmentTranslateRequest, 'lines' | 'context'>) {
     return createTranslationCacheKey(
-      this.model,
+      this.request.model,
       lines,
       this.promptBuilder,
       this.trusted,
@@ -66,7 +122,7 @@ export class OpenAiTranslator implements Translator {
     lines,
     context,
     signal,
-  }: TranslateRequest): Promise<string[]> {
+  }: SegmentTranslateRequest): Promise<string[]> {
     if (lines.length === 0) return [];
 
     const result = await this.translateLines(lines, context, signal);
@@ -81,7 +137,7 @@ export class OpenAiTranslator implements Translator {
     lines,
     context,
     signal,
-  }: TranslateRequest): Promise<string[]> {
+  }: SegmentTranslateRequest): Promise<string[]> {
     const sourceLines = context?.previousSource
       ? [context.previousSource, ...lines]
       : lines;
@@ -110,17 +166,13 @@ export class OpenAiTranslator implements Translator {
 
   private async translateLines(
     lines: readonly string[],
-    context?: SegmentContext,
+    context?: PromptContext,
     signal?: AbortSignal,
   ): Promise<string[]> {
     const messages = this.promptBuilder.build(lines, context);
     const completion = await createPiAiCompletion({
-      protocol: this.protocol,
-      endpoint: this.endpoint,
-      key: this.key,
-      model: this.model,
+      ...this.request,
       messages,
-      requestParams: this.profileParams,
       sessionId: this.sessionId,
       signal,
     });

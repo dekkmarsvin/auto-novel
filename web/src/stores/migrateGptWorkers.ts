@@ -53,7 +53,7 @@ function legacyWorker(value: unknown): GptPipelineWorker | undefined {
       value.concurrency <= 100
         ? value.concurrency
         : 1,
-    profile: { id: 'openai' },
+    profile: 'openai',
   };
 }
 

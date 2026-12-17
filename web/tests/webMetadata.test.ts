@@ -6,7 +6,7 @@ import {
   it,
   vi,
 } from 'vite-plus/test';
-import { TranslationPipeline, type Translator } from '@auto-novel/translator';
+import { TranslationScheduler, type Translator } from '@auto-novel/translator';
 import type { WebTranslateTask } from '../src/model/Translator';
 import type { TranslateTaskParams } from '../src/domain/translator/tasks/task-descriptor';
 
@@ -63,7 +63,7 @@ function deferred<T>() {
 describe('Sakura web metadata HTTP boundary', () => {
   let source: WebTranslateTask;
   let posts: { request: Request; body: unknown }[];
-  const pipelines: TranslationPipeline[] = [];
+  const pipelines: TranslationScheduler[] = [];
   beforeEach(() => {
     source = fixture();
     posts = [];
@@ -111,9 +111,9 @@ describe('Sakura web metadata HTTP boundary', () => {
     return { work, state, tracker };
   }
   function pipeline(translator: Translator) {
-    const pipeline = new TranslationPipeline();
+    const pipeline = new TranslationScheduler();
     pipelines.push(pipeline);
-    pipeline.registerTranslator(translator);
+    pipeline.register(translator);
     return pipeline;
   }
 
@@ -121,23 +121,22 @@ describe('Sakura web metadata HTTP boundary', () => {
     const current = await task();
     const run = new AbortController();
     const { work, state } = await metadataWork(current, run.signal);
-    expect(work?.lines).toEqual([
+    expect(work?.input.lines).toEqual([
       'ウマ娘の物語',
       '最初の行',
       '最後の行',
       '出会い',
     ]);
-    expect(work?.glossary).toEqual(source.glossary);
+    expect(work?.input.glossary).toEqual(source.glossary);
     const translate = vi.fn<Translator['translate']>(
-      async ({ lines, context }) => {
-        expect(lines).toEqual(work!.lines);
-        expect(context?.glossary).toEqual(source.glossary);
+      async ({ lines, glossary }) => {
+        expect(lines).toEqual(work!.input.lines);
+        expect(glossary).toEqual(source.glossary);
         return ['賽馬娘的故事', '第一行', '最後一行', '相遇'];
       },
     );
     const running = pipeline({ trusted: true, translate });
-    await running.submit(work!, run.signal);
-    await running.drain();
+    await work!.complete(await running.submit(work!.input, run.signal));
     expect(translate).toHaveBeenCalledOnce();
     expect(posts).toHaveLength(1);
     expect(posts[0].request.url).toBe(
@@ -174,10 +173,7 @@ describe('Sakura web metadata HTTP boundary', () => {
         );
       });
     });
-    const saving = work!.onComplete({
-      lines: ['標題', '簡介', '結尾', '相遇'],
-      failed: [],
-    });
+    const saving = work!.complete(['標題', '簡介', '結尾', '相遇']);
     const rejected = expect(saving).rejects.toMatchObject({
       name: 'AbortError',
     });
@@ -233,19 +229,18 @@ describe('Sakura web metadata HTTP boundary', () => {
         async () => translated.promise,
       );
       const running = pipeline({ trusted: true, translate });
-      await running.submit(work!, signal);
+      const pending = running
+        .submit(work!.input, signal)
+        .then(work!.complete, work!.abort);
       await vi.waitFor(() => expect(translate).toHaveBeenCalledOnce());
       if (reason === 'replaced') lifecycle.abort();
       else if (reason === 'permission-revoked') permission.abort();
       else run.abort();
       translated.resolve(['標題', '簡介', '結尾', '相遇']);
-      await running.drain();
+      await pending;
       // Reject a direct late settlement as well: the save closure is guarded.
       await expect(
-        work!.onComplete({
-          lines: ['標題', '簡介', '結尾', '相遇'],
-          failed: [],
-        }),
+        work!.complete(['標題', '簡介', '結尾', '相遇']),
       ).rejects.toMatchObject({ name: 'AbortError' });
       expect(state.metadataUnit?.status).toBe('pending');
       expect(posts).toEqual([]);
@@ -256,7 +251,7 @@ describe('Sakura web metadata HTTP boundary', () => {
     const current = await task();
     const run = new AbortController();
     const { work, state } = await metadataWork(current, run.signal);
-    expect(work?.trustedOnly).toBe(true);
+    expect(work?.input.trustedOnly).toBe(true);
     const translate = vi.fn<Translator['translate']>(async () => [
       '標題',
       '簡介',
@@ -264,12 +259,12 @@ describe('Sakura web metadata HTTP boundary', () => {
       '相遇',
     ]);
     const running = pipeline({ trusted: false, translate });
-    const admission = running.submit(work!, run.signal);
+    const admission = running.submit(work!.input, run.signal);
     await Promise.resolve();
     expect(translate).not.toHaveBeenCalled();
     run.abort();
     await expect(admission).rejects.toThrow();
-    await running.drain();
+    work!.abort();
     expect(state.metadataUnit?.status).toBe('pending');
     expect(posts).toEqual([]);
   });
@@ -277,9 +272,7 @@ describe('Sakura web metadata HTTP boundary', () => {
   it('rejects incomplete metadata rather than uploading a misplaced result', async () => {
     const current = await task();
     const { work } = await metadataWork(current, new AbortController().signal);
-    await expect(
-      work!.onComplete({ lines: ['標題'], failed: [] }),
-    ).rejects.toThrow('数量不匹配');
+    await expect(work!.complete(['標題'])).rejects.toThrow('数量不匹配');
     expect(posts).toEqual([]);
   });
 
@@ -289,28 +282,21 @@ describe('Sakura web metadata HTTP boundary', () => {
       current,
       new AbortController().signal,
     );
-    const running = new TranslationPipeline({
-      segmenter: {
-        segment: () => [
-          { start: 0, end: 2 },
-          { start: 2, end: 4 },
-        ],
+    const running = pipeline({
+      trusted: true,
+      translate: async (_, execution) => {
+        execution.onUpdate?.({
+          status: 'completed',
+          start: 0,
+          end: 2,
+          lines: ['已成功的標題', '已成功的簡介'],
+        });
+        throw new Error('provider rejected second segment');
       },
     });
-    pipelines.push(running);
-    const translate = vi.fn<Translator['translate']>(async ({ lines }) => {
-      if (lines[0] === 'ウマ娘の物語') return ['已成功的標題', '已成功的簡介'];
-      throw new Error('provider rejected second segment');
-    });
-    running.registerTranslator({
-      trusted: true,
-      translate,
-    });
-    await running.submit(work!);
-    await running.drain();
-    expect(translate).toHaveBeenCalledTimes(2);
+    await running.submit(work!.input).then(work!.complete, work!.fail);
     expect(tracker.onLog).toHaveBeenCalledWith(
-      expect.stringContaining('1 个分段翻译失败'),
+      expect.stringContaining('provider rejected'),
     );
     expect(state.metadataUnit?.status).toBe('error');
     expect(posts).toEqual([]);

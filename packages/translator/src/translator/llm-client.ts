@@ -1,5 +1,6 @@
 /** 通用 LLM 调用客户端：基于 pi-ai 适配协议，封装 SDK 与网关兼容细节。 */
 import { TranslationRejected } from '@/errors';
+import type { PromptMessage } from '@/types';
 import { randomUUID } from '@/utils';
 import type {
   AssistantMessage,
@@ -13,18 +14,16 @@ export type PiAiProtocol =
   | 'openai-responses'
   | 'anthropic-messages';
 
-export interface PiAiMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-}
-
-export interface PiAiCompletionRequest {
+export interface LlmRequestConfig {
   protocol: PiAiProtocol;
   endpoint: string;
-  key: string;
   model: string;
-  messages: PiAiMessage[];
   requestParams?: Record<string, unknown>;
+}
+
+export interface PiAiCompletionRequest extends LlmRequestConfig {
+  key: string;
+  messages: PromptMessage[];
   signal?: AbortSignal;
   fetch?: FetchFunction;
   /** 同一翻译器的请求、重试和降级共用会话。 */
