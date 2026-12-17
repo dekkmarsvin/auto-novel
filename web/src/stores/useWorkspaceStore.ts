@@ -4,7 +4,7 @@ import type {
   SakuraWorker,
   TranslateJobRecord,
 } from '@/model/Translator';
-import { TranslateJob } from '@/model/Translator';
+import { migrateGptProfile, TranslateJob } from '@/model/Translator';
 import { createGlobalState } from '@vueuse/core';
 import { useLocalStorage } from '@/util';
 
@@ -140,6 +140,7 @@ const createGptPipelineWorkspaceStore = () => {
     { workers: [], jobs: [], uncompletedJobs: [] },
     {
       locks,
+      normalize: ({ workers }) => workers.forEach(migrateGptProfile),
       initialize: () => migrateGptWorkers(window.localStorage, locks),
     },
   );

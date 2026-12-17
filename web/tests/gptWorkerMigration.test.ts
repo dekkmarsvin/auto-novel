@@ -72,7 +72,7 @@ describe('retired GPT worker import', () => {
     const original = values.get(sourceKey);
     expect(await migrateGptWorkers(storage, locks)).toBe(true);
     expect(JSON.parse(values.get(targetKey)!)).toEqual({
-      workers: [{ ...oldWorker, concurrency: 1, profile: { id: 'openai' } }],
+      workers: [{ ...oldWorker, concurrency: 1, profile: 'openai' }],
       jobs: [],
       uncompletedJobs: [],
     });
@@ -114,14 +114,14 @@ describe('retired GPT worker import', () => {
           ...oldWorker,
           id: 'chosen（旧版 2）',
           concurrency: 1,
-          profile: { id: 'openai' },
+          profile: 'openai',
         },
         {
           ...oldWorker,
           id: 'chosen（旧版 3）',
           endpoint: 'https://another.test',
           concurrency: 3,
-          profile: { id: 'openai' },
+          profile: 'openai',
         },
       ],
     });
@@ -146,14 +146,14 @@ describe('retired GPT worker import', () => {
         endpoint: 'https://api.openai.com',
         model: 'gpt-3.5-turbo',
         concurrency: 1,
-        profile: { id: 'openai' },
+        profile: 'openai',
       },
       {
         ...oldWorker,
         id: 'alias',
         model: 'gpt-3.5-turbo',
         concurrency: 1,
-        profile: { id: 'openai' },
+        profile: 'openai',
       },
     ]);
     expect(values.get(sourceKey)).toBe(original);

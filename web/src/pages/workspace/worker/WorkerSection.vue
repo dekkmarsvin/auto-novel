@@ -21,11 +21,7 @@ import WorkerCard from './WorkerCard.vue';
 
 const props = defineProps<{
   translatorId: WorkspaceTranslatorId;
-  workerStates: ReadonlyMap<
-    string,
-    { running: boolean; currentConcurrency: number }
-  >;
-  workerErrors: ReadonlyMap<string, number>;
+  workerStates: ReadonlyMap<string, { running: boolean }>;
   clearTranslationCache: () => Promise<void>;
 }>();
 
@@ -149,8 +145,6 @@ const hasStoppedWorkers = computed(() =>
         :translator-id="translatorId"
         :worker="w"
         :running="!!workerStates.get(w.id)?.running"
-        :current-concurrency="workerStates.get(w.id)?.currentConcurrency ?? 0"
-        :error-count="workerErrors.get(w.id) ?? 0"
         @start="emit('start', $event)"
         @stop="emit('stop', $event)"
         @edit="openWorkerDialog(w)"

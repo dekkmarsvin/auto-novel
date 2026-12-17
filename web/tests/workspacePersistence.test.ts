@@ -113,17 +113,29 @@ describe('workspace persistence after leaving the first page', () => {
       endpoint: 'https://api.openai.com',
       model: 'gpt-3.5-turbo',
       concurrency: 1,
-      profile: { id: 'openai' },
+      profile: 'openai',
     };
-    expect(store.ref.value.workers).toEqual([worker, imported]);
+    const normalized = {
+      ...worker,
+      profile: 'gemini',
+      reasoningEffort: 'minimal',
+    };
+    expect(store.ref.value.workers).toEqual([normalized, imported]);
     expect(useGptWorkspaceStore().ref.value.workers).toEqual([oldWorker]);
     page.stop();
 
-    store.addWorker({ ...store.ref.value.workers[0], id: 'added-after-navigation' });
+    store.addWorker({
+      ...store.ref.value.workers[0],
+      id: 'added-after-navigation',
+    });
     expect(await store.persisted()).toBe(true);
     expect(
       JSON.parse(storage.getItem('workspace-gpt-pipeline')!).workers,
-    ).toEqual([worker, imported, { ...worker, id: 'added-after-navigation' }]);
+    ).toEqual([
+      normalized,
+      imported,
+      { ...normalized, id: 'added-after-navigation' },
+    ]);
     const remote = { ...saved, workers: [{ ...worker, concurrency: 3 }] };
     const raw = JSON.stringify(remote);
     storage.setItem('workspace-gpt-pipeline', raw);
@@ -137,13 +149,17 @@ describe('workspace persistence after leaving the first page', () => {
     await Vue.nextTick();
     await locks.request('barrier', () => undefined);
     expect(useGptPipelineWorkspaceStore()).toBe(store);
-    expect(store.ref.value).toEqual(remote);
+    expect(store.ref.value).toEqual({
+      ...remote,
+      workers: [{ ...normalized, concurrency: 3 }],
+    });
+    expect(storage.getItem('workspace-gpt-pipeline')).toBe(raw);
     store.ref.value.workers[0].concurrency = 4;
     expect(await store.persisted()).toBe(true);
     expect(
       JSON.parse(storage.getItem('workspace-gpt-pipeline')!).workers[0],
     ).toEqual({
-      ...worker,
+      ...normalized,
       concurrency: 4,
     });
     expect(storage.getItem('workspace-gpt')).toBe(original);

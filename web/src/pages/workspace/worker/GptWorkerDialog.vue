@@ -16,12 +16,10 @@ import {
 import type { GptPipelineWorker } from '@/model/Translator';
 import { useGptPipelineWorkspaceStore } from '@/stores';
 import {
-  openAiProfiles,
-  parseOpenAiProfileSelection,
-  type openAiProfileId,
-  type OpenAiProfileSelection,
-  type ProfileValues,
-} from '@auto-novel/translator';
+  llmProfiles,
+  type LlmProfileId,
+  type ReasoningEffort,
+} from '@auto-novel/translator/metadata';
 
 const props = defineProps<{
   show: boolean;
@@ -41,69 +39,45 @@ const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai';
 
 /** 新建翻译器时默认使用的接口格式 */
-const DEFAULT_PROFILE_ID: openAiProfileId = 'deepseek';
+const DEFAULT_PROFILE_ID: LlmProfileId = 'deepseek';
 
 /**
  * 按接口格式自动填入默认端点：
  * Gemini 用谷歌兼容端点，Anthropic 用 DeepSeek 的 /anthropic，默认 DeepSeek。
  */
-const defaultEndpoint = (profileId: openAiProfileId) => {
+const defaultEndpoint = (profileId: LlmProfileId) => {
   if (profileId === 'gemini') return GEMINI_ENDPOINT;
   if (profileId === 'anthropic') return DEEPSEEK_ANTHROPIC_ENDPOINT;
   return DEEPSEEK_ENDPOINT;
 };
 
-const initFormValue = (
-  worker: GptPipelineWorker | undefined,
-): {
-  id: string;
-  model: string;
-  endpoint: string;
-  key: string;
-  concurrency: number;
-  profileId: openAiProfileId;
-  profileValues: ProfileValues;
-} => {
-  // localStorage 的泛型不校验 JSON；旧非法参数回到默认值，保留可识别的接口格式。
-  let profile: OpenAiProfileSelection | undefined;
-  if (worker?.profile !== undefined) {
-    try {
-      profile = parseOpenAiProfileSelection(worker.profile);
-    } catch {
-      const id = openAiProfiles.find((p) => p.id === worker.profile?.id)?.id;
-      if (id) profile = parseOpenAiProfileSelection({ id });
-      if (props.show) {
-        Toast.warning('已保存的模型配置参数无效，已恢复默认参数，请确认后保存');
-      }
-    }
-  }
-  const profileId = profile?.id ?? (worker ? 'openai' : DEFAULT_PROFILE_ID);
-  const defaultValues = defaultProfileValues(profileId);
+type EffortChoice = ReasoningEffort | 'default';
 
-  if (worker === undefined) {
-    return {
-      id: '',
-      model: 'deepseek-v4-pro',
-      endpoint: defaultEndpoint(profileId),
-      key: '',
-      concurrency: 1,
-      profileId,
-      profileValues: defaultValues,
-    };
-  } else {
-    return {
-      id: worker.id,
-      model: worker.model,
-      endpoint: worker.endpoint,
-      key: worker.key,
-      concurrency: worker.concurrency,
-      profileId,
-      profileValues: {
-        ...defaultValues,
-        ...profile?.values,
-      },
-    };
+const initFormValue = (worker?: GptPipelineWorker) => {
+  const profile = llmProfiles.find(
+    (p) =>
+      p.id === (worker?.profile ?? (worker ? 'openai' : DEFAULT_PROFILE_ID)),
+  );
+  const effort =
+    profile?.id === 'gemini' &&
+    (worker?.reasoningEffort === 'none' ||
+      worker?.reasoningEffort === 'minimal')
+      ? worker.reasoningEffort
+      : profile?.efforts.find((e) => e === worker?.reasoningEffort);
+  if (props.show && (!profile || effort !== worker?.reasoningEffort)) {
+    Toast.warning('已保存的模型配置参数无效，已恢复默认参数，请确认后保存');
   }
+  const profileId = profile?.id ?? DEFAULT_PROFILE_ID;
+  const reasoningEffort: EffortChoice = effort ?? 'default';
+  return {
+    id: worker?.id ?? '',
+    model: worker?.model ?? 'deepseek-v4-pro',
+    endpoint: worker?.endpoint ?? defaultEndpoint(profileId),
+    key: worker?.key ?? '',
+    concurrency: worker?.concurrency ?? 1,
+    profileId,
+    reasoningEffort,
+  };
 };
 
 const formRef = useTemplateRef<Form<FormSchema>>('form');
@@ -120,43 +94,34 @@ const onEndpointInput = (value: string) => {
 };
 
 const currentProfile = computed(() =>
-  openAiProfiles.find((p) => p.id === formValue.value.profileId),
+  llmProfiles.find((p) => p.id === formValue.value.profileId),
 );
 
-const profileFieldOptions = (field: {
-  key: string;
-  options: readonly { label: string; value: string | number }[];
-}) => {
-  const options = [...field.options];
-  const current = formValue.value.profileValues[field.key];
-  // The package parser owns compatibility; only expose an existing saved value.
-  if (
-    props.worker !== undefined &&
-    current !== undefined &&
-    !options.some((option) => option.value === current)
-  ) {
-    options.push({ label: String(current), value: current });
-  }
-  return options;
-};
-
-function defaultProfileValues(profileId: openAiProfileId): ProfileValues {
-  const profile = openAiProfiles.find((p) => p.id === profileId);
-  const values: ProfileValues = {};
-  for (const field of profile?.fields ?? []) {
-    if (field.type === 'select') {
-      values[field.key] = field.options[0].value;
-    }
-  }
-  return values;
-}
+const effortOptions = computed(() => [
+  { label: '默认', value: 'default' as const },
+  ...(currentProfile.value?.id === 'gemini' &&
+  props.worker?.profile === 'gemini' &&
+  (props.worker.reasoningEffort === 'none' ||
+    props.worker.reasoningEffort === 'minimal')
+    ? [
+        {
+          label: props.worker.reasoningEffort,
+          value: props.worker.reasoningEffort,
+        },
+      ]
+    : []),
+  ...(currentProfile.value?.efforts ?? []).map((value) => ({
+    label: value,
+    value,
+  })),
+]);
 
 const onProfileChange = (value: string) => {
-  const profile = openAiProfiles.find((profile) => profile.id === value);
+  const profile = llmProfiles.find((profile) => profile.id === value);
   if (!profile) return;
   const id = profile.id;
   formValue.value.profileId = id;
-  formValue.value.profileValues = defaultProfileValues(id);
+  formValue.value.reasoningEffort = 'default';
   // 已保存的地址及已输入的 Key 属于同一服务商，切换协议不能改送另一站。
   if (
     props.worker === undefined &&
@@ -299,19 +264,16 @@ const validateIds = (): string | null => {
   return null;
 };
 
-const profileForSave = (): OpenAiProfileSelection | undefined => {
-  try {
-    return parseOpenAiProfileSelection({
-      id: formValue.value.profileId,
-      values: formValue.value.profileValues,
-    });
-  } catch (error) {
-    Toast.warning(error instanceof Error ? error.message : '模型配置参数无效');
-    return undefined;
-  }
+const profileForSave = () => {
+  const { profileId, reasoningEffort } = formValue.value;
+  return {
+    profile: profileId,
+    reasoningEffort:
+      reasoningEffort === 'default' ? undefined : reasoningEffort,
+  };
 };
 
-const addWorkers = (profile: OpenAiProfileSelection) => {
+const addWorkers = () => {
   const endpoint = formValue.value.endpoint.trim();
   for (const w of generatedWorkers.value) {
     workspace.addWorker({
@@ -320,7 +282,7 @@ const addWorkers = (profile: OpenAiProfileSelection) => {
       endpoint,
       key: w.key,
       concurrency: workerConcurrencies[w.uid] ?? defaultConcurrency.value,
-      profile,
+      ...profileForSave(),
     });
   }
 };
@@ -340,15 +302,11 @@ const save = async (continueAdding = false) => {
         Toast.warning(idError);
         return;
       }
-      const profile = profileForSave();
-      if (!profile) return;
       const count = generatedWorkers.value.length;
-      addWorkers(profile);
+      addWorkers();
       if (!(await workspace.persisted()) || version !== dialogVersion) return;
       Toast.success(`已添加 ${count} 个翻译器`);
     } else {
-      const profile = profileForSave();
-      if (!profile) return;
       const { id, model, endpoint, key, concurrency } = formValue.value;
       const worker = {
         id: id.trim(),
@@ -356,7 +314,7 @@ const save = async (continueAdding = false) => {
         endpoint: endpoint.trim(),
         key: key.trim(),
         concurrency,
-        profile,
+        ...profileForSave(),
       };
       const baseline = editBaseline.value;
       const index = workspaceRef.value.workers.findIndex(
@@ -436,50 +394,25 @@ const verb = computed(() => (props.worker === undefined ? '添加' : '更新'));
         >
           <USelect
             :model-value="formValue.profileId"
-            :items="
-              openAiProfiles.map((p) => ({ label: p.label, value: p.id }))
-            "
+            :items="llmProfiles.map((p) => ({ label: p.label, value: p.id }))"
             aria-label="接口格式"
             class="w-full"
             @update:model-value="onProfileChange"
           />
         </UFormField>
 
-        <template v-if="currentProfile?.fields.length">
-          <UFormField
-            orientation="horizontal"
-            :ui="{ container: 'flex-1 min-w-0' }"
-            eager-validation
-            v-for="field in currentProfile.fields"
-            :key="`${formValue.profileId}-${field.key}`"
-            :label="field.label"
-          >
-            <USelect
-              v-if="field.type === 'select'"
-              :model-value="
-                String(
-                  profileFieldOptions(field).findIndex(
-                    (option) =>
-                      option.value === formValue.profileValues[field.key],
-                  ),
-                )
-              "
-              :items="
-                profileFieldOptions(field).map((option, index) => ({
-                  label: option.label,
-                  value: String(index),
-                }))
-              "
-              :aria-label="field.label"
-              class="w-full"
-              @update:model-value="
-                (value) =>
-                  (formValue.profileValues[field.key] =
-                    profileFieldOptions(field)[Number(value)]?.value)
-              "
-            />
-          </UFormField>
-        </template>
+        <UFormField
+          orientation="horizontal"
+          :ui="{ container: 'flex-1 min-w-0' }"
+          label="思考强度"
+        >
+          <USelect
+            v-model="formValue.reasoningEffort"
+            :items="effortOptions"
+            aria-label="思考强度"
+            class="w-full"
+          />
+        </UFormField>
         <!-- 添加模式：批量 -->
         <template v-if="props.worker === undefined">
           <UFormField

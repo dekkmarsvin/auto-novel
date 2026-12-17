@@ -18,6 +18,7 @@ export function useGptPipelinePersistence<T extends object>(
   options: {
     storage?: Storage;
     locks?: WorkspaceLocks;
+    normalize?: (workspace: T) => void;
     initialize?: () => Promise<boolean>;
   } = {},
 ) {
@@ -54,7 +55,10 @@ export function useGptPipelinePersistence<T extends object>(
     }
     applying = true;
     try {
-      data.value = { ...JSON.parse(defaultRaw), ...value };
+      const workspace = { ...JSON.parse(defaultRaw), ...value };
+      // Normalize every snapshot, including storage events, without writing on read.
+      options.normalize?.(workspace);
+      data.value = workspace;
       baseline = raw;
     } finally {
       applying = false;
