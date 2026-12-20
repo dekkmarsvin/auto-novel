@@ -152,6 +152,8 @@ PostgreSQL 首次创建资料目录时会执行唯增的 `sql/init.sql`。已有
 ./scripts/apply_db_schema.sh
 ```
 
+文库章节 API 默认停用，只有设定 `VOLUME_STORAGE_PATH` 并先执行 `./scripts/apply_db_schema.sh` 才会启用。
+
 - 用户端：http://localhost:8080/
 - 横幅管理：http://localhost:8080/admin/，需同一 Auth 服务的管理员账号。
 - Go API 健康检查为 `/health`，会验证 PostgreSQL 与横幅焦点栏位可用。
