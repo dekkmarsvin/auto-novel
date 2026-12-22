@@ -1,0 +1,194 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vite-plus/test';
+
+import {
+  SakuraTranslator,
+  type SakuraTranslatorConfig,
+} from '../../src/translator/sakura';
+
+import type { Translator } from '../../src/types';
+
+const OUTAGE_LOG = '服务暂无可用节点，每 30 秒重试一次，可随时停止翻译器';
+const RECOVERY_LOG = '服务已恢复，继续翻译';
+
+// 与线上网关一致：JSON 正文却声明为 text/plain，ky 的 error.data 是字符串。
+const noServers = () =>
+  new Response('{"status": "no servers to try"}', {
+    status: 500,
+    headers: { 'content-type': 'text/plain; charset=utf-8' },
+  });
+
+const completion = (content: string) =>
+  Response.json({
+    choices: [{ message: { content } }],
+    usage: { completion_tokens: 1 },
+  });
+
+let chatCalls = 0;
+function stubGateway(respond: (call: number) => Response) {
+  chatCalls = 0;
+  vi.stubGlobal('fetch', async (input: Request | string) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.endsWith('/models')) return Response.json({ data: [] });
+    return respond(++chatCalls);
+  });
+}
+
+const createTranslator = (config: Partial<SakuraTranslatorConfig> = {}) =>
+  SakuraTranslator.create({
+    endpoint: 'https://sakura.test',
+    waitForCapacity: true,
+    ...config,
+  });
+
+function translate(
+  translator: Translator,
+  lines = ['原文'],
+  controller = new AbortController(),
+) {
+  return translator.translate(
+    { lines },
+    { signal: controller.signal, onProgress: () => {} },
+  );
+}
+
+const nextProbe = () => vi.advanceTimersByTimeAsync(30_000);
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+describe('Sakura 无可用节点', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('缺省不等待，三次后失败', async () => {
+    stubGateway(noServers);
+    const translator = await createTranslator({ waitForCapacity: undefined });
+    await expect(translate(translator)).rejects.toThrow(
+      /重试次数过多.*no servers to try/,
+    );
+    expect(chatCalls).toBe(3);
+  });
+
+  it.each([
+    ['无节点时等待，恢复后返回译文', noServers],
+    [
+      'JSON 类型的同一错误也会等待',
+      () => Response.json({ status: 'no servers to try' }, { status: 500 }),
+    ],
+  ])('%s', async (_name, outage) => {
+    stubGateway((call) => (call <= 4 ? outage() : completion('译文')));
+    const result = translate(await createTranslator());
+    await vi.advanceTimersByTimeAsync(4 * 30_000);
+    await expect(result).resolves.toEqual(['译文']);
+    expect(chatCalls).toBe(5);
+  });
+
+  it('停机期间只有一个试探请求', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const translator = await createTranslator({ requestConcurrency: 3 });
+    const results = Promise.all(
+      ['甲', '乙', '丙'].map((line) => translate(translator, [line])),
+    );
+    await settle();
+    expect(chatCalls).toBe(3);
+    for (const calls of [4, 5, 6]) {
+      await nextProbe();
+      expect(chatCalls).toBe(calls);
+    }
+    available = true;
+    await nextProbe();
+    await expect(results).resolves.toEqual([['译文'], ['译文'], ['译文']]);
+    expect(chatCalls).toBe(9);
+  });
+
+  it('停机与恢复各记录一次日志', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const log = vi.fn();
+    const translator = await createTranslator({ requestConcurrency: 2, log });
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['甲'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    const result = translate(translator, ['乙']);
+    await settle();
+    await nextProbe();
+    // 试探者交接仍属同一次停机。
+    controller.abort();
+    await cancelled;
+    await nextProbe();
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toEqual(['译文']);
+    const count = (message: string) =>
+      log.mock.calls.filter(([logged]) => logged === message).length;
+    expect(count(OUTAGE_LOG)).toBe(1);
+    expect(count(RECOVERY_LOG)).toBe(1);
+  });
+
+  it('等待时取消立即结束', async () => {
+    stubGateway(noServers);
+    const translator = await createTranslator();
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['原文'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await settle();
+    expect(chatCalls).toBe(1);
+    controller.abort();
+    await cancelled;
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(chatCalls).toBe(1);
+  });
+
+  it('试探者取消后由其他请求接手', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const translator = await createTranslator({ requestConcurrency: 2 });
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['甲'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    const result = translate(translator, ['乙']);
+    await settle();
+    controller.abort();
+    await cancelled;
+    await settle();
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toEqual(['译文']);
+  });
+
+  it('其他 500 仍只重试三次', async () => {
+    stubGateway(() => new Response('CUDA out of memory', { status: 500 }));
+    await expect(translate(await createTranslator())).rejects.toThrow(
+      /重试次数过多.*CUDA out of memory/,
+    );
+    expect(chatCalls).toBe(3);
+  });
+
+  it('逐行降级时也会等待', async () => {
+    stubGateway((call) => {
+      if (call <= 3) return completion('只有一行');
+      if (call === 4) return noServers();
+      return completion(call === 5 ? '甲' : '乙');
+    });
+    const result = translate(await createTranslator(), ['あ', 'い']);
+    await nextProbe();
+    await expect(result).resolves.toEqual(['甲', '乙']);
+    expect(chatCalls).toBe(6);
+  });
+});

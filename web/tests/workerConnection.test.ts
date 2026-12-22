@@ -7,13 +7,14 @@ const boundary = vi.hoisted(() => ({
   translate: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  configs: [] as object[],
 }));
 vi.mock('@auto-novel/translator', async (original) => ({
   ...(await original<object>()),
-  createTranslator: async () => ({
-    trusted: true,
-    translate: boundary.translate,
-  }),
+  createTranslator: async (config: object) => {
+    boundary.configs.push(config);
+    return { trusted: true, translate: boundary.translate };
+  },
 }));
 vi.mock('@novelia/web-kit', () => ({
   getApiErrorMessage: (error: unknown, prefix: string) =>
@@ -60,17 +61,18 @@ beforeEach(() => {
   boundary.translate.mockReset();
   boundary.success.mockClear();
   boundary.error.mockClear();
+  boundary.configs.length = 0;
 });
 afterEach(() => cleanup.splice(0).forEach((dispose) => dispose()));
 
-function mount() {
+function mount(translatorId: 'gpt' | 'sakura' = 'gpt') {
   let controls!: { testWorker(): Promise<void> };
   const app = renderer.createApp({
     setup() {
       controls = setupBindings(
         WorkerCard,
         {
-          translatorId: 'gpt',
+          translatorId,
           worker: {
             id: 'fixture',
             endpoint: 'https://fixture.invalid/v1',
@@ -110,4 +112,13 @@ it('reports success when the actual pipeline returns a complete translation', as
   expect(boundary.success).toHaveBeenCalledWith(
     expect.stringContaining('穿過國境長長的隧道，便是雪國。'),
   );
+});
+
+it('leaves the Sakura connection test failing immediately without a node', async () => {
+  boundary.translate.mockResolvedValue(['译文']);
+  await mount('sakura').testWorker();
+  expect(boundary.configs).toEqual([
+    expect.objectContaining({ kind: 'sakura' }),
+  ]);
+  expect(boundary.configs[0]).not.toHaveProperty('waitForCapacity', true);
 });

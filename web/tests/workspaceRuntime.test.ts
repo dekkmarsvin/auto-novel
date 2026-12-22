@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   tasks: new Map<string, TranslationTask>(),
   translate: null as Translator['translate'] | null,
   clearCache: vi.fn<(storeName: string) => Promise<void>>(),
+  configs: [] as object[],
 }));
 
 vi.mock('vue', async (importOriginal) => {
@@ -55,13 +56,16 @@ vi.mock('@auto-novel/translator', async (importOriginal) => {
   const actual = await importOriginal<typeof TranslatorModule>();
   return {
     ...actual,
-    createTranslator: async (config: { trusted: boolean }) => ({
-      trusted: config.trusted,
-      translate: (...args: Parameters<Translator['translate']>) =>
-        mocks.translate
-          ? mocks.translate(...args)
-          : Promise.resolve(args[0].lines.map(() => '译文')),
-    }),
+    createTranslator: async (config: { trusted: boolean }) => {
+      mocks.configs.push(config);
+      return {
+        trusted: config.trusted,
+        translate: (...args: Parameters<Translator['translate']>) =>
+          mocks.translate
+            ? mocks.translate(...args)
+            : Promise.resolve(args[0].lines.map(() => '译文')),
+      };
+    },
   };
 });
 
@@ -424,6 +428,44 @@ describe('whole-chapter trusted scheduling', () => {
     expect(remote.metadataSave).toHaveBeenCalledOnce();
     expect(remote.initialize).toHaveBeenCalledOnce();
     expect(remote.prepareUnit).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Sakura 等待节点', () => {
+  const sakuraWorker = (id: string) => ({ id, kind: 'sakura', trusted: true });
+
+  it('Sakura 工作区翻译器会等待节点', async () => {
+    mocks.configs.length = 0;
+    const { runtime } = setup({}, [sakuraWorker('trusted')]);
+    await runtime.startWorker('trusted');
+    expect(mocks.configs).toEqual([
+      expect.objectContaining({ waitForCapacity: true }),
+    ]);
+  });
+
+  it('停止等待中的翻译器后由另一个接手', async () => {
+    const local = task('local');
+    mocks.translate = vi
+      .fn<Translator['translate']>()
+      .mockImplementationOnce(
+        (_text, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+      )
+      .mockResolvedValue(['译文']);
+    const { runtime } = setup({ local }, [
+      sakuraWorker('waiting'),
+      sakuraWorker('other'),
+    ]);
+    await runtime.startWorker('waiting');
+    await vi.waitFor(() => expect(mocks.translate).toHaveBeenCalledOnce());
+    runtime.stopWorker('waiting');
+    await runtime.startWorker('other');
+    await vi.waitFor(() => expect(local.chapterSave).toHaveBeenCalledOnce());
+    expect(mocks.translate).toHaveBeenCalledTimes(2);
   });
 });
 

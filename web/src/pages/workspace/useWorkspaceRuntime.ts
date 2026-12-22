@@ -422,6 +422,9 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
       ) {
         config.cache = segmentCache;
       }
+      // 只有工作区等待节点恢复，测试连接与工具页仍立即报错。
+      // 退场条件：上游提供等价处理，或网关不再返回该错误。
+      if (config.kind === 'sakura') config.waitForCapacity = true;
       const t = await createTranslator({ ...config, log });
 
       if (workerStates.value.get(workerId) !== state) return;
