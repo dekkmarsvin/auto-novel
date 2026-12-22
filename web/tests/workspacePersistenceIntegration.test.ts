@@ -126,7 +126,6 @@ it('keeps production imports when a stale drag updates the new worker section', 
         {
           translatorId: 'gpt',
           workerStates: new Map(),
-          workerErrors: new Map(),
           clearTranslationCache: async () => {},
         },
         { expose() {}, emit() {} },

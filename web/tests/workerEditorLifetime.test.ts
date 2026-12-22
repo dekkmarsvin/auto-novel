@@ -26,7 +26,6 @@ it('retains the open editor when another tab replaces and renames the worker row
     props: {
       translatorId: 'gpt',
       workerStates: new Map(),
-      workerErrors: new Map(),
       clearTranslationCache: async () => {},
     },
     global: {

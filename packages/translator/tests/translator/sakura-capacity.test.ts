@@ -7,6 +7,7 @@ import {
   vi,
 } from 'vite-plus/test';
 
+import { TranslationRejected } from '../../src/errors';
 import { SakuraCapacityGate } from '../../src/translator/sakura-capacity';
 import { createOpenAiApi } from '../../src/translator/sakura-client';
 import {
@@ -156,6 +157,31 @@ describe('Sakura 无可用节点', () => {
     expect(chatCalls).toBe(1);
   });
 
+  it('等待中的分段被兄弟失败取消时不记为失败', async () => {
+    stubGateway(noServers);
+    const log = vi.fn();
+    const translator = await createTranslator({ log });
+    const controller = new AbortController();
+    const outcome = translator
+      .translateSegment({
+        lines: ['原文'],
+        signal: controller.signal,
+        attempt: 0,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    await settle();
+    // 兄弟分段失败时，执行器以该错误本身取消，而不是 AbortError。
+    const sibling = new Error('翻译失败');
+    controller.abort(sibling);
+    const error = await outcome;
+    expect(error).not.toBeInstanceOf(TranslationRejected);
+    expect(error).toBe(sibling);
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('API 错误'));
+  });
+
   it('试探者取消后只由一个请求接手', async () => {
     let available = false;
     stubGateway(() => (available ? completion('译文') : noServers()));
@@ -180,6 +206,44 @@ describe('Sakura 无可用节点', () => {
     await nextProbe();
     await expect(results).resolves.toEqual([['译文'], ['译文']]);
     expect(logCount(log, OUTAGE_LOG)).toBe(1);
+  });
+
+  it('取消排队中的请求后移出队列，恢复时放行其余请求', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const translator = await createTranslator({ requestConcurrency: 4 });
+    const prober = new AbortController();
+    const queued = new AbortController();
+    const [probing, cancelled] = [
+      ['甲', prober] as const,
+      ['乙', queued] as const,
+    ].map(([line, controller]) =>
+      expect(translate(translator, [line], controller)).rejects.toMatchObject({
+        name: 'AbortError',
+      }),
+    );
+    const results = Promise.all(
+      ['丙', '丁'].map((line) => translate(translator, [line])),
+    );
+    await settle();
+    expect(chatCalls).toBe(4);
+
+    queued.abort();
+    await cancelled;
+    await settle();
+    expect(chatCalls).toBe(4);
+    // 已取消的请求若仍在队列中，试探权会交给它而无人接手。
+    prober.abort();
+    await probing;
+    await nextProbe();
+    expect(chatCalls).toBe(5);
+
+    available = true;
+    await nextProbe();
+    await expect(results).resolves.toEqual([['译文'], ['译文']]);
+    expect(chatCalls).toBe(7);
+    await expect(translate(translator, ['戊'])).resolves.toEqual(['译文']);
+    expect(chatCalls).toBe(8);
   });
 
   it('接手者刚当选就取消时交给下一个请求', async () => {

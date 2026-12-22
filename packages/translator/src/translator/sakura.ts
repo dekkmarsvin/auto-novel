@@ -157,7 +157,12 @@ export class SakuraTranslator implements Translator {
         signal,
       ));
     } catch (error) {
-      if (error instanceof TranslationRejected || isAbortError(error)) {
+      // 兄弟分段失败时以该错误取消本请求，`signal.reason` 不是 AbortError。
+      if (
+        error instanceof TranslationRejected ||
+        isAbortError(error) ||
+        signal?.aborted
+      ) {
         throw error;
       }
       this.log(`API 错误：${error}`);
