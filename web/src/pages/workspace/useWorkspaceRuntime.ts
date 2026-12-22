@@ -89,6 +89,8 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
   interface WorkerState {
     running: boolean;
     trusted?: boolean;
+    /** 正在等待共享 Sakura 服务恢复节点。 */
+    waiting?: boolean;
   }
   const workerStates = ref(new Map<string, WorkerState>());
   const unregisterWorkers = new Map<
@@ -414,7 +416,13 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
       }
       // 只有工作区等待节点恢复，测试连接与工具页仍立即报错。
       // 退场条件：上游提供等价处理，或网关不再返回该错误。
-      if (config.kind === 'sakura') config.waitForCapacity = true;
+      if (config.kind === 'sakura') {
+        config.waitForCapacity = true;
+        // 停止后 state 已被替换，迟到的通知不会写回卡片。
+        config.onCapacityWait = (waiting) => {
+          state.waiting = waiting;
+        };
+      }
       const t = await createTranslator({ ...config, log });
 
       if (workerStates.value.get(workerId) !== state) return;
@@ -448,7 +456,11 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     unregisterWorkers.delete(workerId);
     appendLog(workerId, `翻译器已停止（${reason}）`);
 
-    workerStates.value.set(workerId, { ...state, running: false });
+    workerStates.value.set(workerId, {
+      ...state,
+      running: false,
+      waiting: false,
+    });
 
     if (
       ![...workerStates.value.values()].some(

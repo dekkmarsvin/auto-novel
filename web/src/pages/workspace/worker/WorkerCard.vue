@@ -21,6 +21,7 @@ const props = defineProps<{
   translatorId: WorkspaceTranslatorId;
   worker: GptWorker | SakuraWorker;
   running: boolean;
+  waiting?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -93,18 +94,23 @@ const testWorker = async () => {
               :class="[
                 'size-2 shrink-0 rounded-full',
                 'transition-[background,box-shadow] duration-300 ease-in-out',
-                running
-                  ? 'bg-success shadow-[0_0_6px_var(--ui-success)]'
-                  : 'bg-current',
+                !running
+                  ? 'bg-current'
+                  : waiting
+                    ? 'bg-warning shadow-[0_0_6px_var(--ui-warning)]'
+                    : 'bg-success shadow-[0_0_6px_var(--ui-success)]',
               ]"
               aria-hidden="true"
             />
             <span
               v-if="running"
-              :class="statusBadgeClass"
-              class="bg-muted text-default"
+              :class="[
+                statusBadgeClass,
+                waiting ? 'bg-warning/20' : 'bg-muted',
+              ]"
+              class="text-default"
             >
-              已启动
+              {{ waiting ? '等待节点' : '已启动' }}
             </span>
           </span>
         </span>

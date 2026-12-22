@@ -14,7 +14,11 @@ export class SakuraCapacityGate {
   private outage?: Outage;
   private announced = false;
 
-  constructor(private readonly log: Logger) {}
+  /** `onWait` 在开始有请求等待、不再有请求等待时各调用一次。 */
+  constructor(
+    private readonly log: Logger,
+    private readonly onWait?: (waiting: boolean) => void,
+  ) {}
 
   async run<T>(send: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     let probing = false;
@@ -24,7 +28,10 @@ export class SakuraCapacityGate {
         while (!probing && this.outage) {
           if (this.outage.probing) probing = await this.waitTurn(signal);
           // 上一个试探者退出时没有等待者，由本请求接手。
-          else probing = this.outage.probing = true;
+          else {
+            probing = this.outage.probing = true;
+            this.onWait?.(true);
+          }
         }
         if (probing) await this.waitProbeWindow(signal);
         try {
@@ -47,6 +54,7 @@ export class SakuraCapacityGate {
           };
           probing = true;
           this.announceOutage();
+          this.onWait?.(true);
         }
       }
     } finally {
@@ -84,6 +92,7 @@ export class SakuraCapacityGate {
       next(true);
     } else {
       outage.probing = false;
+      this.onWait?.(false);
     }
   }
 
@@ -91,6 +100,7 @@ export class SakuraCapacityGate {
   private endOutage(): void {
     const { waiters } = this.outage!;
     this.outage = undefined;
+    this.onWait?.(false);
     for (const wake of waiters) wake(false);
   }
 

@@ -33,6 +33,8 @@ export type SakuraTranslatorConfig = SegmentExecutorOptions & {
    * 退场条件：上游提供等价处理，或网关不再返回该错误。
    */
   waitForCapacity?: boolean;
+  /** 开始与结束等待节点时调用；仅在 `waitForCapacity` 开启时有效。 */
+  onCapacityWait?: (waiting: boolean) => void;
 };
 
 type SakuraModel = {
@@ -48,6 +50,7 @@ type ResolvedSakuraTranslatorConfig = SegmentExecutorOptions & {
   promptBuilder: PromptBuilder;
   log: Logger;
   waitForCapacity?: boolean;
+  onCapacityWait?: (waiting: boolean) => void;
 };
 
 export class SakuraTranslator implements Translator {
@@ -75,7 +78,10 @@ export class SakuraTranslator implements Translator {
     this.promptBuilder = config.promptBuilder;
     this.log = config.log;
     if (config.waitForCapacity) {
-      this.capacityGate = new SakuraCapacityGate(this.log);
+      this.capacityGate = new SakuraCapacityGate(
+        this.log,
+        config.onCapacityWait,
+      );
     }
 
     const backend: SegmentBackend = {

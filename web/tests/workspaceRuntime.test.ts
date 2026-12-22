@@ -481,6 +481,67 @@ describe('Sakura 等待节点', () => {
     ]);
   });
 
+  /** 启动翻译器，并返回翻译包用来通知等待状态的回调。 */
+  async function startSakura(
+    runtime: ReturnType<typeof createRuntime>,
+    id = 'trusted',
+  ) {
+    mocks.configs.length = 0;
+    await runtime.startWorker(id);
+    const [config] = mocks.configs as {
+      onCapacityWait?: (waiting: boolean) => void;
+    }[];
+    expect(config.onCapacityWait).toBeTypeOf('function');
+    return config.onCapacityWait!;
+  }
+
+  it('只标记正在等待的翻译器，恢复后清除', async () => {
+    const { runtime } = setup({}, [
+      sakuraWorker('trusted'),
+      sakuraWorker('other'),
+    ]);
+    const setWaiting = await startSakura(runtime);
+    await startSakura(runtime, 'other');
+    const waiting = () =>
+      ['trusted', 'other'].map(
+        (id) => !!runtime.workerStates.value.get(id)?.waiting,
+      );
+    expect(waiting()).toEqual([false, false]);
+    setWaiting(true);
+    expect(waiting()).toEqual([true, false]);
+    setWaiting(false);
+    expect(waiting()).toEqual([false, false]);
+    expect(runtime.workerStates.value.get('trusted')?.running).toBe(true);
+  });
+
+  it('停止时清除等待状态，旧翻译器的通知不影响重新启动后的状态', async () => {
+    const { runtime } = setup({}, [sakuraWorker('trusted')]);
+    const setWaiting = await startSakura(runtime);
+    const state = () => runtime.workerStates.value.get('trusted');
+    setWaiting(true);
+    runtime.stopWorker('trusted');
+    expect(state()).toMatchObject({ running: false, waiting: false });
+    const setWaitingAgain = await startSakura(runtime);
+    setWaiting(true);
+    expect(state()?.waiting).toBeFalsy();
+    setWaitingAgain(true);
+    setWaiting(false);
+    expect(state()?.waiting).toBe(true);
+  });
+
+  it.each([
+    ['删除', []],
+    ['重命名', [sakuraWorker('renamed')]],
+  ])('其他标签页%s等待中的翻译器后不留下状态', async (_name, workers) => {
+    const { runtime, store } = setup({}, [sakuraWorker('trusted')]);
+    const setWaiting = await startSakura(runtime);
+    setWaiting(true);
+    store.ref.value.workers = workers;
+    expect(runtime.workerStates.value.size).toBe(0);
+    setWaiting(true);
+    expect(runtime.workerStates.value.size).toBe(0);
+  });
+
   it('停止等待中的翻译器后由另一个接手', async () => {
     const local = task('local');
     mocks.translate = vi

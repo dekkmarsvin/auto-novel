@@ -361,6 +361,73 @@ describe('Sakura 无可用节点', () => {
     expect(logCount(log, RECOVERY_LOG)).toBe(1);
   });
 
+  it('进入等待与恢复时各通知一次', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const onCapacityWait = vi.fn();
+    const translator = await createTranslator({
+      requestConcurrency: 2,
+      onCapacityWait,
+    });
+    expect(onCapacityWait).not.toHaveBeenCalled();
+    const results = Promise.all(
+      ['甲', '乙'].map((line) => translate(translator, [line])),
+    );
+    await settle();
+    await nextProbe();
+    expect(onCapacityWait.mock.calls).toEqual([[true]]);
+    available = true;
+    await nextProbe();
+    await results;
+    expect(onCapacityWait.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('只有最后一个等待者取消时才通知等待结束', async () => {
+    stubGateway(noServers);
+    const onCapacityWait = vi.fn();
+    const translator = await createTranslator({
+      requestConcurrency: 2,
+      onCapacityWait,
+    });
+    const controllers = [new AbortController(), new AbortController()];
+    const cancelled = controllers.map((controller, index) =>
+      expect(
+        translate(translator, [`原文${index}`], controller),
+      ).rejects.toMatchObject({ name: 'AbortError' }),
+    );
+    await settle();
+    controllers[0].abort();
+    await cancelled[0];
+    await settle();
+    expect(onCapacityWait.mock.calls).toEqual([[true]]);
+    controllers[1].abort();
+    await cancelled[1];
+    await settle();
+    expect(onCapacityWait.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('等待者全部取消后，新请求接手试探时重新通知等待', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const onCapacityWait = vi.fn();
+    const translator = await createTranslator({ onCapacityWait });
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['甲'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await settle();
+    controller.abort();
+    await cancelled;
+    onCapacityWait.mockClear();
+    const result = translate(translator, ['乙']);
+    await settle();
+    expect(onCapacityWait.mock.calls).toEqual([[true]]);
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toEqual(['译文']);
+    expect(onCapacityWait.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('其他 500 仍只重试三次', async () => {
     stubGateway(() => new Response('CUDA out of memory', { status: 500 }));
     await expect(translate(await createTranslator())).rejects.toThrow(
