@@ -7,6 +7,8 @@ import {
   vi,
 } from 'vite-plus/test';
 
+import { SakuraCapacityGate } from '../../src/translator/sakura-capacity';
+import { createOpenAiApi } from '../../src/translator/sakura-client';
 import {
   SakuraTranslator,
   type SakuraTranslatorConfig,
@@ -31,7 +33,7 @@ const completion = (content: string) =>
   });
 
 let chatCalls = 0;
-function stubGateway(respond: (call: number) => Response) {
+function stubGateway(respond: (call: number) => Response | Promise<Response>) {
   chatCalls = 0;
   vi.stubGlobal('fetch', async (input: Request | string) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -60,6 +62,8 @@ function translate(
 
 const nextProbe = () => vi.advanceTimersByTimeAsync(30_000);
 const settle = () => vi.advanceTimersByTimeAsync(0);
+const logCount = (log: ReturnType<typeof vi.fn>, message: string) =>
+  log.mock.calls.filter(([logged]) => logged === message).length;
 
 describe('Sakura 无可用节点', () => {
   beforeEach(() => {
@@ -131,10 +135,8 @@ describe('Sakura 无可用节点', () => {
     available = true;
     await nextProbe();
     await expect(result).resolves.toEqual(['译文']);
-    const count = (message: string) =>
-      log.mock.calls.filter(([logged]) => logged === message).length;
-    expect(count(OUTAGE_LOG)).toBe(1);
-    expect(count(RECOVERY_LOG)).toBe(1);
+    expect(logCount(log, OUTAGE_LOG)).toBe(1);
+    expect(logCount(log, RECOVERY_LOG)).toBe(1);
   });
 
   it('等待时取消立即结束', async () => {
@@ -154,22 +156,101 @@ describe('Sakura 无可用节点', () => {
     expect(chatCalls).toBe(1);
   });
 
-  it('试探者取消后由其他请求接手', async () => {
+  it('试探者取消后只由一个请求接手', async () => {
     let available = false;
     stubGateway(() => (available ? completion('译文') : noServers()));
-    const translator = await createTranslator({ requestConcurrency: 2 });
+    const log = vi.fn();
+    const translator = await createTranslator({ requestConcurrency: 3, log });
     const controller = new AbortController();
     const cancelled = expect(
       translate(translator, ['甲'], controller),
     ).rejects.toMatchObject({ name: 'AbortError' });
-    const result = translate(translator, ['乙']);
+    const results = Promise.all(
+      ['乙', '丙'].map((line) => translate(translator, [line])),
+    );
     await settle();
+    expect(chatCalls).toBe(3);
     controller.abort();
     await cancelled;
     await settle();
+    expect(chatCalls).toBe(3);
+    await nextProbe();
+    expect(chatCalls).toBe(4);
     available = true;
     await nextProbe();
-    await expect(result).resolves.toEqual(['译文']);
+    await expect(results).resolves.toEqual([['译文'], ['译文']]);
+    expect(logCount(log, OUTAGE_LOG)).toBe(1);
+  });
+
+  it('接手者刚当选就取消时交给下一个请求', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const api = createOpenAiApi('https://sakura.test', 'no-key');
+    const gate = new SakuraCapacityGate(vi.fn());
+    const run = ({ signal }: AbortController) =>
+      gate.run(
+        () =>
+          api.createChatCompletions(
+            { model: '', messages: [] },
+            { signal, timeout: false },
+          ),
+        signal,
+      );
+    const [first, second, third] = [1, 2, 3].map(() => new AbortController());
+    const aborted = [first, second].map((controller) =>
+      expect(run(controller)).rejects.toMatchObject({ name: 'AbortError' }),
+    );
+    const result = run(third);
+    await settle();
+    expect(chatCalls).toBe(3);
+
+    // 当选时移除排队监听器；借此让取消落在当选与恢复执行之间。
+    const remove = second.signal.removeEventListener.bind(second.signal);
+    vi.spyOn(second.signal, 'removeEventListener').mockImplementationOnce(
+      (...args) => {
+        remove(...args);
+        second.abort();
+      },
+    );
+    first.abort();
+    await Promise.all(aborted);
+    await settle();
+    expect(chatCalls).toBe(3);
+    await nextProbe();
+    expect(chatCalls).toBe(4);
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toMatchObject({
+      choices: [{ message: { content: '译文' } }],
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('停机前发出的请求成功不视为恢复', async () => {
+    let available = false;
+    let succeedEarlier!: () => void;
+    const earlier = new Promise<Response>((resolve) => {
+      succeedEarlier = () => resolve(completion('先发'));
+    });
+    stubGateway((call) => {
+      if (call === 2) return earlier;
+      return available ? completion('译文') : noServers();
+    });
+    const log = vi.fn();
+    const translator = await createTranslator({ requestConcurrency: 2, log });
+    const waiting = translate(translator, ['甲']);
+    const sentBefore = translate(translator, ['乙']);
+    await settle();
+    expect(chatCalls).toBe(2);
+    succeedEarlier();
+    await expect(sentBefore).resolves.toEqual(['先发']);
+    expect(logCount(log, RECOVERY_LOG)).toBe(0);
+    await nextProbe();
+    available = true;
+    await nextProbe();
+    await expect(waiting).resolves.toEqual(['译文']);
+    expect(logCount(log, OUTAGE_LOG)).toBe(1);
+    expect(logCount(log, RECOVERY_LOG)).toBe(1);
   });
 
   it('其他 500 仍只重试三次', async () => {

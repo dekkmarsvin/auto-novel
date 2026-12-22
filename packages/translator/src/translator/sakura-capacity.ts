@@ -6,12 +6,12 @@ import { isNoCapacityError } from './sakura-client';
 export const CAPACITY_RETRY_MS = 30_000;
 
 /**
- * 共享网关没有 GPU 节点时暂停发送，由一个请求定时试探，恢复后放行其余请求。
+ * 共享网关没有 GPU 节点时暂停发送，由一个请求定时试探，试探成功后放行其余请求。
  * 不设等待上限，只能由取消信号结束。
  * 退场条件：上游提供等价处理，或网关不再返回 `no servers to try`。
  */
 export class SakuraCapacityGate {
-  private outage?: Deferred;
+  private outage?: Outage;
   private announced = false;
 
   constructor(private readonly log: Logger) {}
@@ -20,29 +20,59 @@ export class SakuraCapacityGate {
     let probing = false;
     try {
       for (;;) {
+        // 停机期间排队：true 表示接手试探，false 表示服务已恢复。
+        while (!probing && this.outage) probing = await this.waitTurn(signal);
         if (probing) await delay(CAPACITY_RETRY_MS, signal);
-        else while (this.outage) await waitFor(this.outage.promise, signal);
         try {
           const result = await send();
-          this.announceRecovery();
+          if (probing) {
+            probing = false;
+            this.endOutage();
+          }
+          // 停机前发出的请求此时才成功，不能证明已有节点。
+          if (!this.outage) this.announceRecovery();
           return result;
         } catch (error) {
           if (!isNoCapacityError(error)) throw error;
-          // 其他请求已在试探时，回到等待，不重复发送。
+          // 其他请求已在试探时，回到队列，不重复发送。
           if (probing || this.outage) continue;
-          this.outage = createDeferred();
+          this.outage = { waiters: new Set() };
           probing = true;
           this.announceOutage();
         }
       }
     } finally {
-      // 恢复、失败或取消都放行其他请求；仍无节点时由其中一个接手试探。
-      if (probing) {
-        const { resolve } = this.outage!;
-        this.outage = undefined;
-        resolve();
-      }
+      // 试探者取消或因其他错误退出时，只交给一个等待者。
+      if (probing) this.handOver();
     }
+  }
+
+  /** 在停机队列中等待；取消时移出队列。 */
+  private waitTurn(signal?: AbortSignal): Promise<boolean> {
+    const { waiters } = this.outage!;
+    return abortable<boolean>(signal, (wake) => {
+      waiters.add(wake);
+      return () => waiters.delete(wake);
+    });
+  }
+
+  /** 唤醒最早的等待者接手试探；没有等待者则清除停机状态。 */
+  private handOver(): void {
+    const { waiters } = this.outage!;
+    const [next] = waiters;
+    if (next) {
+      waiters.delete(next);
+      next(true);
+    } else {
+      this.outage = undefined;
+    }
+  }
+
+  /** 试探成功：结束停机并放行全部等待者。 */
+  private endOutage(): void {
+    const { waiters } = this.outage!;
+    this.outage = undefined;
+    for (const wake of waiters) wake(false);
   }
 
   private announceOutage(): void {
@@ -60,42 +90,36 @@ export class SakuraCapacityGate {
   }
 }
 
-interface Deferred {
-  readonly promise: Promise<void>;
-  readonly resolve: () => void;
+interface Outage {
+  /** 按排队顺序保存；参数为 true 时接手试探。 */
+  readonly waiters: Set<(probe: boolean) => void>;
 }
 
-function createDeferred(): Deferred {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-/** 等待 promise；取消时以 `signal.reason` 结束并移除监听器。 */
-function waitFor(promise: Promise<void>, signal?: AbortSignal): Promise<void> {
+/**
+ * 可取消的等待。`register` 登记完成回调并返回撤销函数；
+ * 取消时执行撤销函数、移除监听器，并以 `signal.reason` 结束。
+ */
+function abortable<T>(
+  signal: AbortSignal | undefined,
+  register: (resolve: (value: T) => void) => () => void,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
-    const abort = () => reject(signal!.reason);
+    const abort = () => {
+      cancel();
+      reject(signal!.reason);
+    };
     signal?.addEventListener('abort', abort, { once: true });
-    void promise.then(() => {
+    const cancel = register((value) => {
       signal?.removeEventListener('abort', abort);
-      resolve();
+      resolve(value);
     });
   });
 }
 
-async function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await waitFor(
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, ms);
-      }),
-      signal,
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return abortable<void>(signal, (resolve) => {
+    const timer = setTimeout(resolve, ms);
+    return () => clearTimeout(timer);
+  });
 }
