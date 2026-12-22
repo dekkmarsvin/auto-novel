@@ -343,7 +343,7 @@ retirements recorded in the 2026-10-20 sync manifest.
 - GPT storage keeps the fork's importer, Web Lock, conflict baseline and
   confirmed save; never run upstream's `migrateGptWorkspace`. The wenku chapter
   API stays disabled by default: do not set `VOLUME_STORAGE_PATH` before the
-  manifest's open items are done.
+  manifest's "Before enabling it" list is done.
 - The Sakura wait for available nodes is enabled only in the workspace. Keep its
   regression test for the gateway's `text/plain` error body.
 

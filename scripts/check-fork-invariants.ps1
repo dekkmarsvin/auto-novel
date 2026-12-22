@@ -150,7 +150,7 @@ Assert-FileExists 'web/src/stores/migrateGptWorkers.ts'
 Assert-FileContains 'web/src/stores/key.ts' "WorkspaceSakura:\s*'workspace-sakura'" 'preserved shared Sakura storage key'
 Assert-FileContains 'web/src/stores/useWorkspaceStore.ts' 'useSakuraWorkspaceStore' 'shared Sakura Pipeline store'
 Assert-FileContains 'web/src/router.ts' "path:\s*'sakura',\s*redirect:\s*'/workspace/sakura-pipeline'" 'retired Sakura route redirect'
-Assert-FileContains 'web/src/pages/workspace/useWorkspaceRuntime.ts' 'waitForCapacity' 'Sakura workspace wait for available nodes'
+Assert-FileContains 'web/src/pages/workspace/useWorkspaceRuntime.ts' 'waitForCapacity\s*=\s*true' 'Sakura workspace wait for available nodes'
 
 Assert-FileContains 'web/vite.config.ts' 'books\.kotoban\.top' 'production domain books.kotoban.top'
 Assert-FileContains 'web/src/components/markdown/markdown.ts' 'books\.kotoban\.top' 'markdown host fallback domain'

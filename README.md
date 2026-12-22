@@ -152,7 +152,7 @@ PostgreSQL 首次创建资料目录时会执行唯增的 `sql/init.sql`。已有
 ./scripts/apply_db_schema.sh
 ```
 
-文库章节 API 默认停用，现有 Compose 与 Caddy 均未为它提供配置。启用前须传入 `VOLUME_STORAGE_PATH`、挂载持久化目录、将 `/api/v1/wenku` 转发至 Go API，并先执行 `./scripts/apply_db_schema.sh`。
+文库章节 API 默认停用，现有 Compose 与 Caddy 均未为它提供配置。在完成[同步记录](docs/sync/2026-12-22-upstream-fd968c98.md)中 “Before enabling it” 清单之前，请勿启用。
 
 - 用户端：http://localhost:8080/
 - 横幅管理：http://localhost:8080/admin/，需同一 Auth 服务的管理员账号。
