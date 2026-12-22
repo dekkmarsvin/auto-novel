@@ -21,8 +21,12 @@ export class SakuraCapacityGate {
     try {
       for (;;) {
         // 停机期间排队：true 表示接手试探，false 表示服务已恢复。
-        while (!probing && this.outage) probing = await this.waitTurn(signal);
-        if (probing) await delay(CAPACITY_RETRY_MS, signal);
+        while (!probing && this.outage) {
+          if (this.outage.probing) probing = await this.waitTurn(signal);
+          // 上一个试探者退出时没有等待者，由本请求接手。
+          else probing = this.outage.probing = true;
+        }
+        if (probing) await this.waitProbeWindow(signal);
         try {
           const result = await send();
           if (probing) {
@@ -36,13 +40,17 @@ export class SakuraCapacityGate {
           if (!isNoCapacityError(error)) throw error;
           // 其他请求已在试探时，回到队列，不重复发送。
           if (probing || this.outage) continue;
-          this.outage = { waiters: new Set() };
+          this.outage = {
+            waiters: new Set(),
+            probing: true,
+            nextProbeAt: Date.now() + CAPACITY_RETRY_MS,
+          };
           probing = true;
           this.announceOutage();
         }
       }
     } finally {
-      // 试探者取消或因其他错误退出时，只交给一个等待者。
+      // 试探者取消或因其他错误退出时，只交给一个等待者；停机状态保留。
       if (probing) this.handOver();
     }
   }
@@ -56,15 +64,26 @@ export class SakuraCapacityGate {
     });
   }
 
-  /** 唤醒最早的等待者接手试探；没有等待者则清除停机状态。 */
+  /** 等到下一个试探时段并预约其后一个；换人接手也遵守同一间隔。 */
+  private async waitProbeWindow(signal?: AbortSignal): Promise<void> {
+    const outage = this.outage!;
+    const remaining = outage.nextProbeAt - Date.now();
+    // 限制范围，避免系统时钟跳变造成超长等待。
+    await delay(Math.min(Math.max(remaining, 0), CAPACITY_RETRY_MS), signal);
+    // 已取消的请求不会发出，不占用时段。
+    signal?.throwIfAborted();
+    outage.nextProbeAt = Date.now() + CAPACITY_RETRY_MS;
+  }
+
+  /** 唤醒最早的等待者接手试探；没有等待者则留给下一个请求。 */
   private handOver(): void {
-    const { waiters } = this.outage!;
-    const [next] = waiters;
+    const outage = this.outage!;
+    const [next] = outage.waiters;
     if (next) {
-      waiters.delete(next);
+      outage.waiters.delete(next);
       next(true);
     } else {
-      this.outage = undefined;
+      outage.probing = false;
     }
   }
 
@@ -93,6 +112,10 @@ export class SakuraCapacityGate {
 interface Outage {
   /** 按排队顺序保存；参数为 true 时接手试探。 */
   readonly waiters: Set<(probe: boolean) => void>;
+  /** 是否已有请求担任试探者。 */
+  probing: boolean;
+  /** 最早可以发出下一次试探的时间戳。 */
+  nextProbeAt: number;
 }
 
 /**

@@ -226,6 +226,50 @@ describe('Sakura 无可用节点', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('并发为 1 时取消试探者，下一章仍受间隔限制', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const translator = await createTranslator({ requestConcurrency: 1 });
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['甲'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    const result = translate(translator, ['乙']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    controller.abort();
+    await cancelled;
+    await settle();
+    expect(chatCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(chatCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chatCalls).toBe(2);
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toEqual(['译文']);
+  });
+
+  it('停机状态闲置超过间隔后，新请求立即试探', async () => {
+    let available = false;
+    stubGateway(() => (available ? completion('译文') : noServers()));
+    const translator = await createTranslator({ requestConcurrency: 1 });
+    const controller = new AbortController();
+    const cancelled = expect(
+      translate(translator, ['甲'], controller),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await settle();
+    controller.abort();
+    await cancelled;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(chatCalls).toBe(1);
+    const result = translate(translator, ['乙']);
+    await settle();
+    expect(chatCalls).toBe(2);
+    available = true;
+    await nextProbe();
+    await expect(result).resolves.toEqual(['译文']);
+  });
+
   it('停机前发出的请求成功不视为恢复', async () => {
     let available = false;
     let succeedEarlier!: () => void;
