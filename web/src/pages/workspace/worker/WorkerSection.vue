@@ -21,7 +21,7 @@ import WorkerCard from './WorkerCard.vue';
 
 const props = defineProps<{
   translatorId: WorkspaceTranslatorId;
-  workerStates: ReadonlyMap<string, { running: boolean }>;
+  workerStates: ReadonlyMap<string, { running: boolean; waiting?: boolean }>;
   clearTranslationCache: () => Promise<void>;
 }>();
 
@@ -33,9 +33,9 @@ const emit = defineEmits<{
 }>();
 
 const showWorkerDialog = ref(false);
-const editedWorker = shallowRef<GptPipelineWorker | SakuraWorker>();
+const editingWorker = shallowRef<GptPipelineWorker | SakuraWorker>();
 function openWorkerDialog(worker?: GptPipelineWorker | SakuraWorker) {
-  editedWorker.value = worker;
+  editingWorker.value = worker;
   showWorkerDialog.value = true;
 }
 const isSakura = computed(() => props.translatorId === 'sakura');
@@ -145,6 +145,7 @@ const hasStoppedWorkers = computed(() =>
         :translator-id="translatorId"
         :worker="w"
         :running="!!workerStates.get(w.id)?.running"
+        :waiting="workerStates.get(w.id)?.waiting"
         @start="emit('start', $event)"
         @stop="emit('stop', $event)"
         @edit="openWorkerDialog(w)"
@@ -164,12 +165,14 @@ const hasStoppedWorkers = computed(() =>
   />
   <SakuraWorkerDialog
     v-if="isSakura"
-    :worker="editedWorker"
     v-model:show="showWorkerDialog"
+    :worker="editingWorker"
   />
   <GptWorkerDialog
     v-else
-    :worker="editedWorker as GptPipelineWorker | undefined"
     v-model:show="showWorkerDialog"
+    :worker="
+      editingWorker && 'key' in editingWorker ? editingWorker : undefined
+    "
   />
 </template>

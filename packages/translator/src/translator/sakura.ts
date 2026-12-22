@@ -11,6 +11,7 @@ import { getPreviousSource, isAbortError } from '@/utils';
 import { TranslationRejected } from '@/errors';
 import { createTranslationCacheKey } from './segment-cache';
 import { createOpenAiApi } from './sakura-client';
+import { SakuraCapacityGate } from './sakura-capacity';
 import { SegmentExecutor } from '@/executor/segment/executor';
 import {
   allowModels,
@@ -27,6 +28,13 @@ export type SakuraTranslatorConfig = SegmentExecutorOptions & {
   prevSegLength?: number;
   promptBuilder?: PromptBuilder;
   log?: Logger;
+  /**
+   * 网关没有可用节点时等待恢复而不是失败，直到取消为止；缺省关闭。
+   * 退场条件：上游提供等价处理，或网关不再返回该错误。
+   */
+  waitForCapacity?: boolean;
+  /** 开始与结束等待节点时调用；仅在 `waitForCapacity` 开启时有效。 */
+  onCapacityWait?: (waiting: boolean) => void;
 };
 
 type SakuraModel = {
@@ -41,6 +49,8 @@ type ResolvedSakuraTranslatorConfig = SegmentExecutorOptions & {
   prevSegLength: number;
   promptBuilder: PromptBuilder;
   log: Logger;
+  waitForCapacity?: boolean;
+  onCapacityWait?: (waiting: boolean) => void;
 };
 
 export class SakuraTranslator implements Translator {
@@ -52,6 +62,7 @@ export class SakuraTranslator implements Translator {
   readonly trusted: boolean;
   readonly untrustedReason?: string;
   private readonly detectedModel?: SakuraModel;
+  private readonly capacityGate?: SakuraCapacityGate;
   readonly translate: Translator['translate'];
 
   /** 探测结果只读公开；审批使用的模型及元数据在创建后不可变。 */
@@ -66,6 +77,12 @@ export class SakuraTranslator implements Translator {
     this.prevSegLength = config.prevSegLength;
     this.promptBuilder = config.promptBuilder;
     this.log = config.log;
+    if (config.waitForCapacity) {
+      this.capacityGate = new SakuraCapacityGate(
+        this.log,
+        config.onCapacityWait,
+      );
+    }
 
     const backend: SegmentBackend = {
       log: this.log,
@@ -146,7 +163,12 @@ export class SakuraTranslator implements Translator {
         signal,
       ));
     } catch (error) {
-      if (error instanceof TranslationRejected || isAbortError(error)) {
+      // 兄弟分段失败时以该错误取消本请求，`signal.reason` 不是 AbortError。
+      if (
+        error instanceof TranslationRejected ||
+        isAbortError(error) ||
+        signal?.aborted
+      ) {
         throw error;
       }
       this.log(`API 错误：${error}`);
@@ -230,20 +252,22 @@ export class SakuraTranslator implements Translator {
     const text = lines.join('\n');
     const maxNewToken = Math.max(Math.ceil(text.length * 1.7), 100);
 
-    const completion = await this.api.createChatCompletions(
-      {
-        model: '',
-        messages,
-        temperature: 0.1,
-        top_p: 0.3,
-        max_tokens: maxNewToken,
-        frequency_penalty: hasDegradation ? 0.2 : 0.0,
-      },
-      {
-        signal,
-        timeout: false,
-      },
-    );
+    const send = () =>
+      this.api.createChatCompletions(
+        {
+          model: '',
+          messages,
+          temperature: 0.1,
+          top_p: 0.3,
+          max_tokens: maxNewToken,
+          frequency_penalty: hasDegradation ? 0.2 : 0.0,
+        },
+        {
+          signal,
+          timeout: false,
+        },
+      );
+    const completion = await (this.capacityGate?.run(send, signal) ?? send());
 
     return {
       text: completion.choices[0]?.message?.content ?? '',

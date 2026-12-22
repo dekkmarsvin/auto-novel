@@ -1,10 +1,12 @@
 import type {
-  GptWorker,
   GptPipelineWorker,
+  GptWorker,
+  WorkspaceTranslatorId,
   SakuraWorker,
+  TranslateJob,
   TranslateJobRecord,
 } from '@/model/Translator';
-import { migrateGptProfile, TranslateJob } from '@/model/Translator';
+import { migrateGptProfile } from '@/model/Translator';
 import { createGlobalState } from '@vueuse/core';
 import { useLocalStorage } from '@/util';
 
@@ -14,11 +16,10 @@ import { migrateGptWorkers } from './migrateGptWorkers';
 import { useGptPipelinePersistence } from './gptPipelinePersistence';
 import { browserWorkspaceLocks } from './workspaceLock';
 
+// 旧版 uncompletedJobs 已无人读取，但读写时原样保留，不得从浏览器中清除。
 interface Workspace<T> {
   workers: T[];
-  jobs: TranslateJob[];
-  // 为了兼容性，仍使用 uncompletedJobs
-  uncompletedJobs: TranslateJobRecord[];
+  jobs: TranslateJobRecord[];
 }
 
 const createWorkspaceStore = <W extends GptWorker | SakuraWorker>(
@@ -32,7 +33,6 @@ const createWorkspaceStore = <W extends GptWorker | SakuraWorker>(
     useLocalStorage<Workspace<W>>(id, {
       workers,
       jobs: [],
-      uncompletedJobs: [],
     });
 
   if (migrate) {
@@ -42,69 +42,39 @@ const createWorkspaceStore = <W extends GptWorker | SakuraWorker>(
   const addWorker = (worker: W) => {
     ref.value.workers.push(worker);
   };
+  const updateWorker = (oldId: string, worker: W) => {
+    const workers = ref.value.workers;
+    const index = workers.findIndex((w) => w.id === oldId);
+    if (index < 0 || workers.some((w, i) => i !== index && w.id === worker.id))
+      return false;
+    workers[index] = worker;
+    return true;
+  };
   const deleteWorker = (id: string) => {
     ref.value.workers = ref.value.workers.filter((w) => w.id !== id);
   };
 
-  const addJob = (job: TranslateJob) => {
-    return addWorkspaceJob(ref.value.jobs, job);
+  const addJob = (job: TranslateJob, shouldTop = false) => {
+    if (!shouldTop) return addWorkspaceJob(ref.value.jobs, job);
+    // 重新排队并置顶时，只向同步监听器发布最终顺序。
+    const jobs = [...ref.value.jobs];
+    if (!addWorkspaceJob(jobs, job, true)) return false;
+    ref.value.jobs = jobs;
+    return true;
   };
-  const deleteJob = (task: string) => {
-    ref.value.jobs = ref.value.jobs.filter((j) => j.task !== task);
+  const deleteJobs = (matches: (job: TranslateJobRecord) => boolean) => {
+    const jobs = ref.value.jobs;
+    const remaining = jobs.filter((job) => !matches(job));
+    if (remaining.length !== jobs.length) ref.value.jobs = remaining;
   };
-  const topJob = (job: TranslateJob) => {
-    ref.value.jobs = [...ref.value.jobs].sort((a, b) => {
-      return a.task == job.task ? -1 : b.task == job.task ? 1 : 0;
-    });
-  };
-  const bottomJob = (job: TranslateJob) => {
-    ref.value.jobs = [...ref.value.jobs].sort((a, b) => {
-      return a.task == job.task ? 1 : b.task == job.task ? -1 : 0;
-    });
-  };
-
-  const addJobRecord = (job: TranslateJobRecord) => {
-    deleteJobRecord(job);
-    ref.value.uncompletedJobs.push(job);
-  };
-  const deleteJobRecord = (job: TranslateJobRecord) => {
-    ref.value.uncompletedJobs = ref.value.uncompletedJobs.filter(
-      (j) => j.task !== job.task,
-    );
-  };
-  const retryJobRecord = (job: TranslateJobRecord, top = false) => {
-    const newJob = {
-      task: job.task,
-      description: job.description,
-      createAt: Date.now(),
-    };
-    addJob(newJob);
-    if (top) {
-      topJob(newJob);
-    }
-    deleteJobRecord(job);
-  };
-  const retryAllJobRecords = (top = false) => {
-    const newArray: TranslateJobRecord[] = [];
-    for (const job of ref.value.uncompletedJobs) {
-      if (TranslateJob.isFinished(job)) {
-        newArray.push(job);
-      } else {
-        const newJob = {
-          task: job.task,
-          description: job.description,
-          createAt: Date.now(),
-        };
-        addJob(newJob);
-        if (top) {
-          topJob(newJob);
-        }
-      }
-    }
-    ref.value.uncompletedJobs = newArray;
-  };
-  const deleteAllJobRecords = () => {
-    ref.value.uncompletedJobs = [];
+  const moveJob = (task: string, position: 'top' | 'bottom') => {
+    const jobs = [...ref.value.jobs];
+    const index = jobs.findIndex((job) => job.task === task);
+    if (index < 0) return;
+    const [job] = jobs.splice(index, 1);
+    if (position === 'top') jobs.unshift(job);
+    else jobs.push(job);
+    ref.value.jobs = jobs;
   };
 
   return {
@@ -115,18 +85,12 @@ const createWorkspaceStore = <W extends GptWorker | SakuraWorker>(
     persisted: persistence?.persisted ?? (() => Promise.resolve(true)),
     //
     addWorker,
+    updateWorker,
     deleteWorker,
-    //
     addJob,
-    deleteJob,
-    topJob,
-    bottomJob,
-    //
-    addJobRecord,
-    deleteJobRecord,
-    retryJobRecord,
-    retryAllJobRecords,
-    deleteAllJobRecords,
+    deleteJob: (task: string) => deleteJobs((job) => job.task === task),
+    deleteJobs,
+    moveJob,
   };
 };
 
@@ -137,7 +101,7 @@ const createGptWorkspaceStore = () =>
 const createGptPipelineWorkspaceStore = () => {
   const locks = browserWorkspaceLocks();
   const persistence = useGptPipelinePersistence<Workspace<GptPipelineWorker>>(
-    { workers: [], jobs: [], uncompletedJobs: [] },
+    { workers: [], jobs: [] },
     {
       locks,
       normalize: ({ workers }) => workers.forEach(migrateGptProfile),
@@ -161,17 +125,6 @@ const createSakuraWorkspaceStore = () =>
       { id: 'AutoDL', endpoint: 'http://127.0.0.1:6006' },
     ],
     (workspace) => {
-      // 2024-5-14
-      workspace.value.workers.forEach((it: SakuraWorker) => {
-        if ('testContext' in it) {
-          it.testContext = undefined;
-        }
-        if ('testSegLength' in it && typeof it.testSegLength === 'number') {
-          it.segLength = it.testSegLength;
-          it.testSegLength = undefined;
-        }
-      });
-
       // 2025-2-21
       if (
         workspace.value.workers.find(
@@ -195,7 +148,9 @@ export const useSakuraWorkspaceStore = createGlobalState(
   createSakuraWorkspaceStore,
 );
 
-export function useWorkspaceStore(type: 'gpt' | 'sakura' | 'gpt-pipeline') {
+export function useWorkspaceStore(
+  type: WorkspaceTranslatorId | 'gpt-pipeline',
+) {
   if (type === 'gpt') {
     return useGptWorkspaceStore();
   } else if (type === 'gpt-pipeline') {

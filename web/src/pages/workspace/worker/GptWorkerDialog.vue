@@ -7,7 +7,7 @@ import {
   parseWorkerLines,
   validateGptWorker,
   validateGptWorkerBatch,
-} from './gptWorkerForm';
+} from './workerForm';
 import {
   captureGptWorkerBaseline,
   matchesGptWorkerBaseline,
@@ -333,7 +333,10 @@ const save = async (continueAdding = false) => {
       }
       // No await between the comparison and replacement. The existing storage
       // Web Lock/CAS still rejects a remote write racing this local mutation.
-      workspaceRef.value.workers[index] = worker;
+      if (!workspace.updateWorker(baseline.id, worker)) {
+        Toast.warning('翻译器已不存在或名字重复，请重新确认');
+        return;
+      }
       const persisted = await workspace.persisted();
       if (version !== dialogVersion) return;
       if (!persisted) {

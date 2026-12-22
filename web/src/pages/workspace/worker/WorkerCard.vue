@@ -11,7 +11,7 @@ import {
 import WorkspaceActionButton from '../WorkspaceActionButton.vue';
 import { createTranslator } from '@auto-novel/translator';
 import type {
-  GptPipelineWorker,
+  GptWorker,
   SakuraWorker,
   WorkspaceTranslatorId,
 } from '@/model/Translator';
@@ -19,8 +19,9 @@ import { toTranslatorConfig } from '@/model/Translator';
 
 const props = defineProps<{
   translatorId: WorkspaceTranslatorId;
-  worker: GptPipelineWorker | SakuraWorker;
+  worker: GptWorker | SakuraWorker;
   running: boolean;
+  waiting?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -82,8 +83,8 @@ const testWorker = async () => {
         <span class="text-xs/[1.6] text-muted">
           <span class="pl-0.5">
             <template v-if="translatorId === 'gpt'">
-              {{ (worker as GptPipelineWorker).model }}[{{
-                (worker as GptPipelineWorker).key.slice(-4)
+              {{ (worker as GptWorker).model }}[{{
+                (worker as GptWorker).key.slice(-4)
               }}]@
             </template>
             {{ worker.endpoint }}
@@ -93,18 +94,23 @@ const testWorker = async () => {
               :class="[
                 'size-2 shrink-0 rounded-full',
                 'transition-[background,box-shadow] duration-300 ease-in-out',
-                running
-                  ? 'bg-success shadow-[0_0_6px_var(--ui-success)]'
-                  : 'bg-current',
+                !running
+                  ? 'bg-current'
+                  : waiting
+                    ? 'bg-warning shadow-[0_0_6px_var(--ui-warning)]'
+                    : 'bg-success shadow-[0_0_6px_var(--ui-success)]',
               ]"
               aria-hidden="true"
             />
             <span
               v-if="running"
-              :class="statusBadgeClass"
-              class="bg-muted text-default"
+              :class="[
+                statusBadgeClass,
+                waiting ? 'bg-warning/20' : 'bg-muted',
+              ]"
+              class="text-default"
             >
-              已启动
+              {{ waiting ? '等待节点' : '已启动' }}
             </span>
           </span>
         </span>

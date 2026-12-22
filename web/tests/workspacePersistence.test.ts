@@ -165,3 +165,96 @@ describe('workspace persistence after leaving the first page', () => {
     expect(storage.getItem('workspace-gpt')).toBe(original);
   });
 });
+
+describe('旧浏览器数据保留', () => {
+  /** 每个用例使用独立的浏览器存储和全新的全局 store。 */
+  async function freshStores(initial: Record<string, unknown>) {
+    const storage = new MemoryStorage();
+    for (const [key, value] of Object.entries(initial))
+      storage.setItem(key, JSON.stringify(value));
+    vi.stubGlobal(
+      'window',
+      Object.assign(new EventTarget(), { localStorage: storage }),
+    );
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, action: () => unknown) => action(),
+      },
+    });
+    vi.resetModules();
+    const { useWorkspaceStore } =
+      await import('../src/stores/useWorkspaceStore');
+    const read = (key: string) => JSON.parse(storage.getItem(key)!);
+    return { storage, useWorkspaceStore, read };
+  }
+  const gptWorker = (id: string) => ({
+    id,
+    endpoint: 'https://synthetic.test/v1',
+    model: 'model',
+    key: `synthetic-${id}`,
+    concurrency: 1,
+  });
+
+  it.each([
+    ['gpt', 'workspace-gpt'],
+    ['sakura', 'workspace-sakura'],
+    ['gpt-pipeline', 'workspace-gpt-pipeline'],
+  ] as const)('旧历史记录在任务增删后仍保留（%s）', async (type, key) => {
+    const uncompletedJobs = [{ task: 'local/history', createAt: 2 }];
+    const { useWorkspaceStore, read } = await freshStores({
+      [key]: { workers: [], jobs: [], uncompletedJobs },
+    });
+    const store = useWorkspaceStore(type);
+    await store.initialized;
+    const save = async () => {
+      await Vue.nextTick();
+      expect(await store.persisted()).toBe(true);
+    };
+
+    store.addJob({ task: 'local/new', description: '新任务', createAt: 3 });
+    await save();
+    expect(read(key).jobs).toHaveLength(1);
+    expect(read(key).uncompletedJobs).toStrictEqual(uncompletedJobs);
+
+    store.deleteJob('local/new');
+    await save();
+    expect(read(key).jobs).toEqual([]);
+    expect(read(key).uncompletedJobs).toStrictEqual(uncompletedJobs);
+  });
+
+  it('不会执行 upstream 的 GPT 合并迁移', async () => {
+    const pipeline = { workers: [gptWorker('pipeline')], jobs: [] };
+    const legacy = { workers: [gptWorker('legacy')], jobs: [] };
+    const { storage, useWorkspaceStore, read } = await freshStores({
+      'workspace-gpt-pipeline': pipeline,
+      'workspace-gpt': legacy,
+    });
+    const store = useWorkspaceStore('gpt');
+    store.addJob({ task: 'local/new', description: '新任务', createAt: 3 });
+    await Vue.nextTick();
+    expect(read('workspace-gpt').jobs).toHaveLength(1);
+    expect(read('workspace-gpt').workers).toEqual(legacy.workers);
+    expect(read('workspace-gpt')).not.toHaveProperty('version');
+    expect(storage.getItem('workspace-gpt-pipeline')).toBe(
+      JSON.stringify(pipeline),
+    );
+  });
+
+  it('更新翻译器时原位保存，名字缺失或重复则不写入', async () => {
+    const key = 'workspace-gpt-pipeline';
+    const { storage, useWorkspaceStore, read } = await freshStores({
+      [key]: { workers: [gptWorker('a'), gptWorker('b')], jobs: [] },
+    });
+    const store = useWorkspaceStore('gpt-pipeline');
+    await store.initialized;
+    const saved = storage.getItem(key);
+    expect(store.updateWorker('missing', gptWorker('c'))).toBe(false);
+    expect(store.updateWorker('a', gptWorker('b'))).toBe(false);
+    expect(await store.persisted()).toBe(true);
+    expect(storage.getItem(key)).toBe(saved);
+
+    expect(store.updateWorker('a', gptWorker('renamed'))).toBe(true);
+    expect(await store.persisted()).toBe(true);
+    expect(read(key).workers).toEqual([gptWorker('renamed'), gptWorker('b')]);
+  });
+});

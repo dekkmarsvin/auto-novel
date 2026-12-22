@@ -27,6 +27,7 @@ import type {
   WorkspaceTranslatorId,
 } from '@/model/Translator';
 
+import type { TaskViewState } from './task/taskView';
 import { useWorkspaceLog } from './useWorkspaceLog';
 
 /** 初始化超时；大于接口客户端的 60s 超时，让普通请求先报出自己的原因。 */
@@ -47,6 +48,7 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
   const jobStore = useWorkspaceStore(translatorId);
 
   const jobs = computed(() => jobStore.ref.value.jobs);
+  const workers = computed(() => workerStore.ref.value.workers);
   const { logs, appendLog, clearLogs } = useWorkspaceLog();
   const logTask = (task: string, message: string, warn = false) =>
     appendLog(
@@ -75,25 +77,20 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
 
   /** 每个任务版本只有一个运行时；浅响应式保留任务和控制器的原始身份。 */
   const taskRuntimes = shallowReactive(new Map<string, TaskRuntime>());
-  const taskStates = computed(() => {
-    const states = new Map<string, TaskState>();
-    for (const [key, runtime] of taskRuntimes) {
-      if (runtime.state) states.set(key, runtime.state);
+  const taskViews = computed<ReadonlyMap<string, TaskViewState>>(() => {
+    const views = new Map<string, TaskViewState>();
+    for (const [key, { state, initializationError }] of taskRuntimes) {
+      if (state || initializationError !== undefined)
+        views.set(key, { state, initializationError });
     }
-    return states;
-  });
-  const taskErrors = computed(() => {
-    const errors = new Map<string, string>();
-    for (const [key, runtime] of taskRuntimes) {
-      if (runtime.initializationError !== undefined)
-        errors.set(key, runtime.initializationError);
-    }
-    return errors;
+    return views;
   });
 
   interface WorkerState {
     running: boolean;
     trusted?: boolean;
+    /** 正在等待共享 Sakura 服务恢复节点。 */
+    waiting?: boolean;
   }
   const workerStates = ref(new Map<string, WorkerState>());
   const unregisterWorkers = new Map<
@@ -128,18 +125,22 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     return runtime.task;
   }
 
-  /** 只枚举，不修改状态；取任务和判断是否还有任务共用同一筛选。 */
+  /** 同轮内容量只区分是否要求可信翻译器，每类只尝试队列中最早的待处理单元。 */
   function* schedulableUnits() {
+    let firstTrustedOnly: boolean | undefined;
     for (const job of jobs.value) {
       if (job.finishAt) continue;
       const runtime = taskRuntimes.get(job.task);
       if (!runtime) continue;
       const { task, state } = runtime;
-      if (!task?.initialized || !state || !canRunTask(task)) continue;
-      for (const unit of state.units) {
-        if (unit.status === 'pending')
-          yield { job, unit, state, task, runtime };
-      }
+      if (!task?.initialized || !state) continue;
+      const trustedOnly = task.type !== 'local';
+      if (trustedOnly === firstTrustedOnly || !canRunTask(task)) continue;
+      const unit = state.nextPendingUnit();
+      if (!unit) continue;
+      yield { job, unit, state, task, runtime, trustedOnly };
+      if (firstTrustedOnly !== undefined) return;
+      firstTrustedOnly = trustedOnly;
     }
   }
 
@@ -186,14 +187,13 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
         continue;
       }
       if (!canRunTask(task)) continue;
-      if (runtime.state?.initialized) {
+      const state = runtime.state;
+      if (state?.initialized) {
         if (
-          runtime.state.units.some(
-            (unit) =>
-              unit.status === 'pending' ||
-              (unit.status === 'translating' &&
-                !runtime.state!.unitDetails.get(unit.chapterId)?.ready),
-          ) &&
+          (state.nextPendingUnit() ||
+            [...state.translating].some(
+              (id) => !state.unitDetails.get(id)?.ready,
+            )) &&
           ++activeTasks >= taskPrefetchWindow
         )
           return;
@@ -239,10 +239,7 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     ) {
       return;
     }
-    if (
-      state.initialized &&
-      state.units.every((unit) => unit.status === 'done')
-    ) {
+    if (state.complete) {
       currentJob.finishAt = Date.now();
     }
     runProcessLoop();
@@ -273,18 +270,13 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
           let selected;
           for (const item of schedulableUnits()) {
             if (settlements.size >= MAX_UNSETTLED_UNITS) break;
-            if (
-              item.task.type !== 'local' &&
-              trustedInputsController.signal.aborted
-            )
+            if (item.trustedOnly && trustedInputsController.signal.aborted)
               trustedInputsController = new AbortController();
             const inputSignal = item.runtime.lifecycle.signalFor(
-              item.task.type === 'local'
-                ? signal
-                : trustedInputsController.signal,
+              item.trustedOnly ? trustedInputsController.signal : signal,
             );
             const reservation = scheduler.reserveInput({
-              trustedOnly: item.task.type !== 'local',
+              trustedOnly: item.trustedOnly,
               signal: inputSignal,
             });
             if (reservation) {
@@ -397,7 +389,7 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     if (disposed) return;
     if (workerStates.value.get(workerId)?.running) return;
 
-    const w = workerStore.ref.value.workers.find((w) => w.id === workerId);
+    const w = workers.value.find((w) => w.id === workerId);
     if (!w) {
       Toast.error(`翻译器 ${workerId} 不存在`);
       return;
@@ -421,6 +413,15 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
         (config.kind === 'openai' && config.strategy !== 'chapter')
       ) {
         config.cache = segmentCache;
+      }
+      // 只有工作区等待节点恢复，测试连接与工具页仍立即报错。
+      // 退场条件：上游提供等价处理，或网关不再返回该错误。
+      if (config.kind === 'sakura') {
+        config.waitForCapacity = true;
+        // 停止后 state 已被替换，迟到的通知不会写回卡片。
+        config.onCapacityWait = (waiting) => {
+          state.waiting = waiting;
+        };
       }
       const t = await createTranslator({ ...config, log });
 
@@ -455,7 +456,11 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     unregisterWorkers.delete(workerId);
     appendLog(workerId, `翻译器已停止（${reason}）`);
 
-    workerStates.value.set(workerId, { ...state, running: false });
+    workerStates.value.set(workerId, {
+      ...state,
+      running: false,
+      waiting: false,
+    });
 
     if (
       ![...workerStates.value.values()].some(
@@ -477,28 +482,53 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
   const startAllWorkers = async () => {
     await workerStore.initialized;
     if (disposed) return;
-    for (const w of workerStore.ref.value.workers) startWorker(w.id);
+    for (const w of workers.value) startWorker(w.id);
   };
 
   const stopAllWorkers = () => {
-    for (const w of workerStore.ref.value.workers) stopWorker(w.id);
+    for (const id of workerStates.value.keys()) stopWorker(id);
   };
 
-  const deleteJob = (task: string) => {
-    const state = taskStates.value.get(task);
+  // 其他标签页可能删除或重命名正在启动、运行中的翻译器。
+  watch(
+    () => new Set(workers.value.map((worker) => worker.id)),
+    (ids) => {
+      for (const id of workerStates.value.keys()) {
+        if (ids.has(id)) continue;
+        stopWorker(id, '配置已移除');
+        workerStates.value.delete(id);
+      }
+    },
+    { flush: 'sync' },
+  );
 
-    // 原文获取阶段可删除；原文就绪后直到保存结束，仍视为执行中。
-    const inExecution = state?.units.some(
-      (chapter) =>
-        chapter.status === 'translating' &&
-        state.unitDetails.get(chapter.chapterId)?.ready,
-    );
-    if (inExecution) {
+  // 原文获取阶段可删除；原文就绪后直到保存结束，仍视为执行中。
+  function inExecution(task: string): boolean {
+    const state = taskRuntimes.get(task)?.state;
+    if (!state) return false;
+    for (const id of state.translating) {
+      if (state.unitDetails.get(id)?.ready) return true;
+    }
+    return false;
+  }
+
+  const deleteJob = (task: string) => {
+    if (inExecution(task)) {
       Toast.error('任务正在翻译或保存中，请先停止翻译器');
       return;
     }
     jobStore.deleteJob(task);
-    clearTaskRuntimeState(task);
+  };
+
+  const deleteJobs = (mode: 'completed' | 'all') => {
+    let retained = 0;
+    jobStore.deleteJobs((job) => {
+      if (mode === 'completed' && !job.finishAt) return false;
+      if (!inExecution(job.task)) return true;
+      retained++;
+      return false;
+    });
+    if (retained) Toast.info(`已保留 ${retained} 个正在翻译或保存的任务`);
   };
 
   /** 不传 task 时重试所有失败任务。 */
@@ -514,7 +544,7 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
       const state = runtime.state;
       if (state?.resetFailedUnits()) {
         delete job.finishAt;
-        (job as TranslateJobRecord).progress = state.progress;
+        job.progress = state.progress;
       }
       runtime.initializationError = undefined;
     }
@@ -617,16 +647,6 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     { immediate: true, flush: 'sync' },
   );
 
-  const topJob = (task: string) => {
-    const job = jobs.value.find((job) => job.task === task);
-    if (job) jobStore.topJob(job);
-  };
-
-  const bottomJob = (task: string) => {
-    const job = jobs.value.find((job) => job.task === task);
-    if (job) jobStore.bottomJob(job);
-  };
-
   return {
     storageReady: workerStore.storageReady,
     persistenceError: workerStore.persistenceError,
@@ -634,17 +654,16 @@ export function useWorkspaceRuntime(translatorId: WorkspaceTranslatorId) {
     clearLogs,
     jobs,
     clearTranslationCache,
-    taskStates,
-    taskErrors,
+    taskViews,
     workerStates,
     startWorker,
     stopWorker,
     startAllWorkers,
     stopAllWorkers,
     deleteJob,
+    deleteJobs,
     retryTask,
-    topJob,
-    bottomJob,
+    moveJob: jobStore.moveJob,
     runProcessLoop,
   };
 }

@@ -336,6 +336,17 @@ retirements recorded in the 2026-10-20 sync manifest.
 - Run `api.FavoredExportTest` and `api.AuthenticationTest` in the fork's
   backend workflow. See the [sync manifest](docs/sync/2026-12-09-upstream-42dd7995.md).
 
+### 18. December workspace sync and Sakura outage wait (2026-12-22)
+
+- Upstream is synced through `fd968c98`. See the
+  [sync manifest](docs/sync/2026-12-22-upstream-fd968c98.md).
+- GPT storage keeps the fork's importer, Web Lock, conflict baseline and
+  confirmed save; never run upstream's `migrateGptWorkspace`. The wenku chapter
+  API stays disabled by default: do not set `VOLUME_STORAGE_PATH` before the
+  manifest's "Before enabling it" list is done.
+- The Sakura wait for available nodes is enabled only in the workspace. Keep its
+  regression test for the gateway's `text/plain` error body.
+
 ## Upstream Merge Checklist
 
 Use this checklist whenever syncing from upstream:

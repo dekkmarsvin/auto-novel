@@ -50,6 +50,12 @@ it('routes a real native form submit through initialization and confirmed persis
     initialized,
     persisted,
     persistenceError: Vue.ref(),
+    updateWorker(oldId: string, value: typeof worker) {
+      const index = records.value.workers.findIndex((w) => w.id === oldId);
+      if (index < 0) return false;
+      records.value.workers[index] = value;
+      return true;
+    },
   });
   const source = readFileSync(
     'src/pages/workspace/worker/GptWorkerDialog.vue',

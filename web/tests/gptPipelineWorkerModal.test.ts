@@ -45,6 +45,7 @@ afterEach(() => {
 
 interface Controls {
   formValue: Vue.Ref<{
+    id: string;
     endpoint: string;
     key: string;
     profileId: string;
@@ -83,6 +84,14 @@ async function modal(
     persisted,
     addWorker(value: GptPipelineWorker) {
       records.value.workers.push(value);
+    },
+    updateWorker(oldId: string, value: GptPipelineWorker) {
+      const { workers } = records.value;
+      const index = workers.findIndex((w) => w.id === oldId);
+      if (index < 0 || workers.some((w, i) => i !== index && w.id === value.id))
+        return false;
+      workers[index] = value;
+      return true;
     },
   });
   let controls!: Controls;
@@ -202,6 +211,26 @@ describe('GPT worker profile compatibility', () => {
     expect(Toast.warning).toHaveBeenCalledWith(
       '翻译器已被其他标签页移除，请重新打开设置',
     );
+  });
+
+  it('保存时名字已被占用则提示并保留草稿', async () => {
+    const worker = storedWorker();
+    const { controls, records, persisted, emit } = await modal(worker);
+    records.value.workers.push(storedWorker({ id: 'taken' }));
+    controls.formValue.value.id = 'taken';
+    controls.formValue.value.key = 'synthetic-local-draft';
+    await controls.submit();
+    expect(Toast.warning).toHaveBeenCalledExactlyOnceWith(
+      '翻译器已不存在或名字重复，请重新确认',
+    );
+    expect(records.value.workers[0]).toEqual(worker);
+    expect(persisted).not.toHaveBeenCalled();
+    expect(Toast.success).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect(controls.formValue.value).toMatchObject({
+      id: 'taken',
+      key: 'synthetic-local-draft',
+    });
   });
 
   it('repairs an invalid profile only in the draft until the user saves', async () => {

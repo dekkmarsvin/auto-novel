@@ -16,6 +16,15 @@ const describeErrorData = (data: unknown): string => {
   return JSON.stringify(data) ?? '';
 };
 
+/**
+ * 网关没有可用节点时返回的 5xx；正文可能声明为 text/plain 或 JSON。
+ * 仅供节点等待使用，随 `sakura-capacity.ts` 一起退场。
+ */
+export const isNoCapacityError = (error: unknown): boolean =>
+  isHTTPError(error) &&
+  error.response.status >= 500 &&
+  describeErrorData(error.data).includes('no servers to try');
+
 export const createOpenAiApi = (endpoint: string, key: string) => {
   const endpointUrl = new URL(endpoint);
   if (endpointUrl.pathname === '/') {
